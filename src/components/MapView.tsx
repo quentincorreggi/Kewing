@@ -3,18 +3,23 @@ import { MapContainer, TileLayer, useMap, useMapEvents } from "react-leaflet";
 import L from "leaflet";
 import LayerOverlay from "./LayerOverlay";
 import SpotMarkers from "./SpotMarkers";
+import LiveStationMarkers from "./LiveStationMarkers";
 import Legend from "./Legend";
 import { useGridForecast } from "../hooks/useGridForecast";
 import type { Bounds } from "../utils/grid";
 import type { LayerKind, Spot } from "../types";
+import type { LiveStation } from "../api/pioupiou";
 
 interface Props {
   layer: LayerKind;
   hourIndex: number;
   userPosition: { lat: number; lon: number } | null;
   followUser: boolean;
+  liveStations: LiveStation[];
+  showLive: boolean;
   onPickPoint: (lat: number, lon: number) => void;
   onPickSpot: (spot: Spot) => void;
+  onPickStation: (station: LiveStation) => void;
   onUserDrag: () => void;
 }
 
@@ -87,8 +92,11 @@ export default function MapView({
   hourIndex,
   userPosition,
   followUser,
+  liveStations,
+  showLive,
   onPickPoint,
   onPickSpot,
+  onPickStation,
   onUserDrag,
 }: Props) {
   const [bounds, setBounds] = useState<Bounds | null>(null);
@@ -119,6 +127,9 @@ export default function MapView({
         <UserMarker position={userPosition} />
         <SpotMarkers onSelect={onPickSpot} />
         <LayerOverlay cells={grid.cells} hourIndex={hourIndex} layer={layer} />
+        {showLive && (
+          <LiveStationMarkers stations={liveStations} onSelect={onPickStation} />
+        )}
       </MapContainer>
       <Legend layer={layer} stepDeg={grid.step || 1} />
       {grid.loading && <div className="kw-loading">Loading forecast…</div>}

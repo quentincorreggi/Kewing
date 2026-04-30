@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { fetchForecast } from "../api/openMeteo";
+import type { LiveStation } from "../api/pioupiou";
 import type { HourlyForecast, LayerKind, Spot } from "../types";
 import { sunColor, tempColor, windColor, windDirectionToCardinal } from "../utils/wind";
 
@@ -8,6 +9,7 @@ export interface Selection {
   lon: number;
   label: string;
   spot?: Spot;
+  station?: LiveStation;
 }
 
 interface Props {
@@ -82,6 +84,8 @@ export default function DetailPanel({
           ×
         </button>
       </header>
+
+      {selection.station && <LiveBlock station={selection.station} />}
 
       {loading && <div className="kw-detail-status">Loading forecast…</div>}
       {error && <div className="kw-detail-status kw-error">{error}</div>}
@@ -180,5 +184,64 @@ export default function DetailPanel({
         </div>
       )}
     </aside>
+  );
+}
+
+function ageString(iso: string | null): string {
+  if (!iso) return "no recent data";
+  const ms = Date.now() - new Date(iso).getTime();
+  if (!isFinite(ms) || ms < 0) return "—";
+  const m = Math.round(ms / 60_000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  return `${h} h ago`;
+}
+
+function LiveBlock({ station }: { station: LiveStation }) {
+  const hasWind = isFinite(station.windAvg);
+  const hasDir = isFinite(station.windHeading);
+  const color = hasWind ? windColor(station.windAvg) : "#3a4a5e";
+  return (
+    <div className="kw-live-block">
+      <div className="kw-live-block-head">
+        <span className="kw-live-tag">LIVE</span>
+        <span>Pioupiou · {station.name}</span>
+        <span className="kw-muted">{ageString(station.observedAt)}</span>
+      </div>
+      <div className="kw-live-block-grid">
+        <div>
+          <div className="kw-muted">Avg</div>
+          <span className="kw-pill" style={{ background: color }}>
+            {hasWind ? `${Math.round(station.windAvg)} kn` : "—"}
+          </span>
+        </div>
+        <div>
+          <div className="kw-muted">Min</div>
+          <strong>
+            {isFinite(station.windMin) ? `${Math.round(station.windMin)} kn` : "—"}
+          </strong>
+        </div>
+        <div>
+          <div className="kw-muted">Max</div>
+          <strong>
+            {isFinite(station.windMax) ? `${Math.round(station.windMax)} kn` : "—"}
+          </strong>
+        </div>
+        <div>
+          <div className="kw-muted">Dir</div>
+          <strong>
+            {hasDir
+              ? `${windDirectionToCardinal(station.windHeading)} ${Math.round(station.windHeading)}°`
+              : "—"}
+          </strong>
+        </div>
+      </div>
+      {!station.online && (
+        <div className="kw-muted" style={{ marginTop: 4 }}>
+          Station marked offline
+        </div>
+      )}
+    </div>
   );
 }
