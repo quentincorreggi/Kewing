@@ -1,0 +1,610 @@
+/* Reset & base */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  background: #0b1220;
+  color: #e6edf3;
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+  touch-action: manipulation;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: transparent;
+  border: none;
+}
+
+/* App layout */
+.kw-app {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  height: 100dvh;
+  width: 100vw;
+}
+
+.kw-topbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: linear-gradient(180deg, #0f1729 0%, #0b1220 100%);
+  border-bottom: 1px solid #1f2a3d;
+  z-index: 1000;
+}
+
+.kw-brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: #ffd84a;
+}
+
+.kw-brand-mark {
+  font-size: 22px;
+  line-height: 1;
+}
+
+.kw-locate {
+  margin-left: auto;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid #2a3954;
+  background: #0f1729;
+  color: #cdd6e1;
+  font-size: 13px;
+}
+
+.kw-locate.active {
+  background: #1d4ed8;
+  color: white;
+  border-color: #2563eb;
+}
+
+.kw-locate:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Main area */
+.kw-main {
+  position: relative;
+  overflow: hidden;
+}
+
+.kw-map {
+  position: absolute;
+  inset: 0;
+}
+
+.kw-map-container {
+  height: 100%;
+  width: 100%;
+  background: #1a1f2e;
+}
+
+.leaflet-container {
+  font-family: inherit;
+}
+
+.kw-loading,
+.kw-error {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(11, 18, 32, 0.85);
+  color: #cdd6e1;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  z-index: 1000;
+  border: 1px solid #2a3954;
+}
+
+.kw-error {
+  color: #fecaca;
+  border-color: #7f1d1d;
+}
+
+/* Layer switcher */
+.kw-layer-switcher {
+  display: flex;
+  gap: 4px;
+  background: #0f1729;
+  border: 1px solid #2a3954;
+  border-radius: 999px;
+  padding: 3px;
+}
+
+.kw-layer-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  color: #cdd6e1;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.kw-layer-btn.active {
+  background: #1d4ed8;
+  color: white;
+}
+
+.kw-layer-icon {
+  font-size: 14px;
+}
+
+/* Wind arrows */
+.kw-arrow-wrap {
+  background: transparent !important;
+  border: none !important;
+  pointer-events: none;
+}
+
+.kw-arrow {
+  width: 24px;
+  height: 36px;
+  position: relative;
+  transform-origin: center;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.4));
+}
+
+.kw-arrow-label {
+  position: absolute;
+  bottom: -14px;
+  left: 50%;
+  transform: translateX(-50%) rotate(0deg);
+  font-size: 10px;
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 0 3px #000, 0 0 3px #000;
+  /* Counter-rotate via wrapper needed; for simplicity we leave label rotated with arrow.
+     Wrapper rotates the entire div, so this stays small enough to read at most angles. */
+  display: none;
+}
+
+/* Temperature / sun dots */
+.kw-dot-wrap {
+  background: transparent !important;
+  border: none !important;
+  pointer-events: none;
+}
+
+.kw-dot {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #0b1220;
+  border: 2px solid rgba(255, 255, 255, 0.7);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+/* Spot markers */
+.kw-spot-wrap {
+  background: transparent !important;
+  border: none !important;
+}
+
+.kw-spot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ff3366;
+  border: 3px solid #fff;
+  box-shadow: 0 0 0 2px rgba(255, 51, 102, 0.35), 0 1px 3px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+.kw-spot:hover {
+  transform: scale(1.25);
+}
+
+/* User position */
+.kw-user-wrap {
+  background: transparent !important;
+  border: none !important;
+}
+
+.kw-user {
+  width: 22px;
+  height: 22px;
+  background: #2563eb;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.25);
+  position: relative;
+}
+
+.kw-user-pulse {
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  background: rgba(37, 99, 235, 0.3);
+  animation: kw-pulse 1.6s ease-out infinite;
+}
+
+@keyframes kw-pulse {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+
+/* Legend */
+.kw-legend {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  background: rgba(11, 18, 32, 0.85);
+  border: 1px solid #2a3954;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 11px;
+  color: #cdd6e1;
+  z-index: 1000;
+  max-width: 280px;
+  backdrop-filter: blur(6px);
+}
+
+.kw-legend-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.kw-legend-bands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.kw-legend-band {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.kw-legend-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+/* Timeline */
+.kw-bottom {
+  background: #0f1729;
+  border-top: 1px solid #1f2a3d;
+  padding: 10px 14px 14px;
+}
+
+.kw-timeline {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 14px;
+}
+
+.kw-timeline-empty {
+  display: block;
+  text-align: center;
+  color: #8a97a9;
+  font-size: 13px;
+}
+
+.kw-timeline-readout {
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+  color: #cdd6e1;
+  min-width: 120px;
+}
+
+.kw-timeline-readout strong {
+  font-size: 14px;
+  color: #fff;
+}
+
+.kw-timeline-slider-wrap {
+  position: relative;
+  padding-bottom: 14px;
+}
+
+.kw-timeline-slider {
+  width: 100%;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  background: linear-gradient(90deg, #2563eb 0%, #1f2a3d 100%);
+  border-radius: 999px;
+  outline: none;
+}
+
+.kw-timeline-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid #2563eb;
+  cursor: pointer;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
+}
+
+.kw-timeline-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid #2563eb;
+  cursor: pointer;
+}
+
+.kw-timeline-ticks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  height: 14px;
+  top: 16px;
+}
+
+.kw-tick {
+  position: absolute;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  font-size: 10px;
+  color: #8a97a9;
+  padding: 0 4px;
+  background: transparent;
+  white-space: nowrap;
+}
+
+.kw-tick.active {
+  color: #fff;
+  font-weight: 700;
+}
+
+.kw-timeline-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.kw-mini-btn {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #1f2a3d;
+  color: #cdd6e1;
+  font-size: 12px;
+  border: 1px solid #2a3954;
+}
+
+.kw-mini-btn:hover {
+  background: #2a3954;
+}
+
+/* Detail panel */
+.kw-detail {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  bottom: 12px;
+  width: 360px;
+  max-width: calc(100vw - 24px);
+  background: rgba(11, 18, 32, 0.94);
+  border: 1px solid #2a3954;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(10px);
+  z-index: 1000;
+}
+
+.kw-detail-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid #1f2a3d;
+}
+
+.kw-detail-title {
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.kw-detail-coords {
+  font-size: 11px;
+  color: #8a97a9;
+  margin-top: 2px;
+}
+
+.kw-close {
+  font-size: 22px;
+  line-height: 1;
+  padding: 0 6px;
+  color: #8a97a9;
+}
+
+.kw-close:hover {
+  color: #fff;
+}
+
+.kw-detail-body {
+  overflow: auto;
+  flex: 1;
+}
+
+.kw-detail-status {
+  padding: 14px;
+  font-size: 13px;
+  color: #8a97a9;
+}
+
+/* Table */
+.kw-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.kw-table th,
+.kw-table td {
+  padding: 6px 10px;
+  text-align: left;
+  border-bottom: 1px solid #1f2a3d;
+}
+
+.kw-table th {
+  position: sticky;
+  top: 0;
+  background: #0f1729;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #8a97a9;
+  font-weight: 600;
+  z-index: 1;
+}
+
+.kw-table tr {
+  cursor: pointer;
+}
+
+.kw-table tr:hover {
+  background: rgba(37, 99, 235, 0.1);
+}
+
+.kw-row-current {
+  background: rgba(37, 99, 235, 0.25) !important;
+}
+
+.kw-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: #0b1220;
+  font-weight: 700;
+  font-size: 11px;
+}
+
+.kw-muted {
+  color: #8a97a9;
+  font-size: 11px;
+}
+
+/* Mobile */
+@media (max-width: 720px) {
+  .kw-topbar {
+    padding: 6px 8px;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .kw-brand span:not(.kw-brand-mark) {
+    display: none;
+  }
+
+  .kw-layer-btn {
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+
+  .kw-layer-btn span:not(.kw-layer-icon) {
+    display: none;
+  }
+
+  .kw-detail {
+    top: auto;
+    right: 8px;
+    left: 8px;
+    bottom: 8px;
+    width: auto;
+    max-height: 50vh;
+  }
+
+  .kw-legend {
+    bottom: 8px;
+    left: 8px;
+    font-size: 10px;
+    padding: 6px 8px;
+    max-width: 60vw;
+  }
+
+  .kw-bottom {
+    padding: 8px 10px 10px;
+  }
+
+  .kw-timeline {
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+  }
+
+  .kw-timeline-readout {
+    grid-row: 1;
+    grid-column: 1;
+    min-width: 0;
+  }
+
+  .kw-timeline-actions {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  .kw-timeline-slider-wrap {
+    grid-row: 2;
+    grid-column: 1 / span 2;
+  }
+}
+
+/* Override Leaflet defaults to fit the dark theme */
+.leaflet-control-attribution {
+  background: rgba(11, 18, 32, 0.6) !important;
+  color: #8a97a9 !important;
+  font-size: 10px !important;
+}
+
+.leaflet-control-attribution a {
+  color: #cdd6e1 !important;
+}
+
+.leaflet-control-zoom a {
+  background: #0f1729 !important;
+  color: #cdd6e1 !important;
+  border: 1px solid #2a3954 !important;
+}
+
+.leaflet-control-zoom a:hover {
+  background: #1f2a3d !important;
+}
