@@ -301,6 +301,14 @@ button {
   display: inline-block;
 }
 
+.kw-legend-source {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #1f2a3d;
+  font-size: 10px;
+  color: #8a97a9;
+}
+
 /* Timeline */
 .kw-bottom {
   background: #0f1729;

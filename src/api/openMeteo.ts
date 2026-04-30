@@ -80,6 +80,12 @@ function buildUrl(
     wind_speed_unit: "kn",
     timezone: "auto",
     forecast_days: String(days),
+    // best_match auto-picks AROME HD (1.5 km) for Western Europe in the
+    // short range and transitions to AROME (2.5 km) / ARPEGE / ICON / GFS
+    // for longer ranges and other regions. Setting it explicitly makes
+    // intent obvious and lets us swap to e.g. `meteofrance_arome_france_hd`
+    // later if we want to force the high-res tier.
+    models: "best_match",
   });
   return `${BASE}?${params.toString()}`;
 }

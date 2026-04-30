@@ -4,7 +4,6 @@ import LayerSwitcher from "./components/LayerSwitcher";
 import Timeline from "./components/Timeline";
 import DetailPanel from "./components/DetailPanel";
 import type { Selection } from "./components/DetailPanel";
-import Legend from "./components/Legend";
 import { useGeolocation } from "./hooks/useGeolocation";
 import type { LayerKind, Spot } from "./types";
 
@@ -81,7 +80,6 @@ export default function App() {
           onPickSpot={handlePickSpot}
           onUserDrag={() => setFollowUser(false)}
         />
-        <Legend layer={layer} />
         <DetailPanel
           selection={selection}
           layer={layer}

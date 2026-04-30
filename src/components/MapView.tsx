@@ -3,6 +3,7 @@ import { MapContainer, TileLayer, useMap, useMapEvents } from "react-leaflet";
 import L from "leaflet";
 import LayerOverlay from "./LayerOverlay";
 import SpotMarkers from "./SpotMarkers";
+import Legend from "./Legend";
 import { useGridForecast } from "../hooks/useGridForecast";
 import type { Bounds } from "../utils/grid";
 import type { LayerKind, Spot } from "../types";
@@ -119,6 +120,7 @@ export default function MapView({
         <SpotMarkers onSelect={onPickSpot} />
         <LayerOverlay cells={grid.cells} hourIndex={hourIndex} layer={layer} />
       </MapContainer>
+      <Legend layer={layer} stepDeg={grid.step || 1} />
       {grid.loading && <div className="kw-loading">Loading forecast…</div>}
       {grid.error && <div className="kw-error">{grid.error}</div>}
     </div>
