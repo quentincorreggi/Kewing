@@ -16,6 +16,9 @@ interface Props {
   selection: Selection | null;
   layer: LayerKind;
   hourIndex: number;
+  isFavorite: boolean;
+  onToggleFavorite: () => void;
+  onEditSpot?: () => void;
   onClose: () => void;
   onJumpToHour: (i: number) => void;
 }
@@ -35,6 +38,9 @@ export default function DetailPanel({
   selection,
   layer,
   hourIndex,
+  isFavorite,
+  onToggleFavorite,
+  onEditSpot,
   onClose,
   onJumpToHour,
 }: Props) {
@@ -70,19 +76,53 @@ export default function DetailPanel({
 
   if (!selection) return null;
 
+  const spot = selection.spot;
+  const favWind =
+    spot?.favoriteWindDeg != null
+      ? `${windDirectionToCardinal(spot.favoriteWindDeg)} (${Math.round(spot.favoriteWindDeg)}°)`
+      : null;
+
   return (
     <aside className="kw-detail">
       <header className="kw-detail-header">
-        <div>
-          <div className="kw-detail-title">{selection.label}</div>
+        <div className="kw-detail-title-wrap">
+          <div className="kw-detail-title">
+            {spot?.symbol ? <span className="kw-detail-symbol">{spot.symbol}</span> : null}
+            {selection.label}
+          </div>
           <div className="kw-detail-coords">
             {selection.lat.toFixed(3)}, {selection.lon.toFixed(3)}
-            {selection.spot?.notes ? <span> · {selection.spot.notes}</span> : null}
+            {spot?.notes ? <span> · {spot.notes}</span> : null}
+            {favWind ? <span> · ☼ {favWind}</span> : null}
           </div>
         </div>
-        <button onClick={onClose} className="kw-close" aria-label="Close detail panel">
-          ×
-        </button>
+        <div className="kw-detail-actions">
+          {spot && (
+            <button
+              type="button"
+              className={`kw-icon-btn ${isFavorite ? "is-fav" : ""}`}
+              onClick={onToggleFavorite}
+              aria-label={isFavorite ? "Remove from favorites" : "Add to favorites"}
+              title={isFavorite ? "Remove from favorites" : "Add to favorites"}
+            >
+              {isFavorite ? "★" : "☆"}
+            </button>
+          )}
+          {spot?.custom && onEditSpot && (
+            <button
+              type="button"
+              className="kw-icon-btn"
+              onClick={onEditSpot}
+              aria-label="Edit spot"
+              title="Edit spot"
+            >
+              ✎
+            </button>
+          )}
+          <button onClick={onClose} className="kw-close" aria-label="Close detail panel">
+            ×
+          </button>
+        </div>
       </header>
 
       {selection.station && <LiveBlock station={selection.station} />}

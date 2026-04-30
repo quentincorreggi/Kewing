@@ -1,11 +1,15 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import MapView from "./components/MapView";
 import LayerSwitcher from "./components/LayerSwitcher";
 import Timeline from "./components/Timeline";
 import DetailPanel from "./components/DetailPanel";
 import type { Selection } from "./components/DetailPanel";
+import AddSpotModal from "./components/AddSpotModal";
+import SpotForecastTable from "./components/SpotForecastTable";
 import { useGeolocation } from "./hooks/useGeolocation";
 import { useLiveStations, isStationFresh } from "./hooks/useLiveStations";
+import { useUserSpots } from "./hooks/useUserSpots";
+import { useSpotsForecast } from "./hooks/useSpotsForecast";
 import type { LiveStation } from "./api/pioupiou";
 import type { LayerKind, Spot } from "./types";
 
@@ -21,6 +25,12 @@ function generateLocalTimeAxis(hours: number): string[] {
   return out;
 }
 
+interface PendingSpot {
+  lat: number;
+  lon: number;
+  editing?: Spot;
+}
+
 export default function App() {
   const [layer, setLayer] = useState<LayerKind>("wind");
   const [hourIndex, setHourIndex] = useState(0);
@@ -28,13 +38,47 @@ export default function App() {
   const [selection, setSelection] = useState<Selection | null>(null);
   const [timeAxis] = useState<string[]>(() => generateLocalTimeAxis(HOURS));
   const [showLive, setShowLive] = useState(true);
+  const [pinMode, setPinMode] = useState(false);
+  const [pendingSpot, setPendingSpot] = useState<PendingSpot | null>(null);
 
   const geo = useGeolocation(true);
   const live = useLiveStations(true);
+  const user = useUserSpots();
+
+  // Show forecasts in the table for spots the user actually cares about:
+  // their own pins plus anything they've favorited.
+  const tableSpots = useMemo<Spot[]>(() => {
+    const seen = new Set<string>();
+    const out: Spot[] = [];
+    for (const s of user.favoriteSpots) {
+      if (!seen.has(s.id)) {
+        out.push(s);
+        seen.add(s.id);
+      }
+    }
+    for (const s of user.customSpots) {
+      if (!seen.has(s.id)) {
+        out.push(s);
+        seen.add(s.id);
+      }
+    }
+    return out;
+  }, [user.favoriteSpots, user.customSpots]);
+
+  const spotsForecast = useSpotsForecast(tableSpots);
 
   // Hide stations that haven't reported recently — they clutter the map
   // without providing real value.
   const visibleStations = live.stations.filter(isStationFresh);
+
+  useEffect(() => {
+    if (!pinMode) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setPinMode(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pinMode]);
 
   function handlePickPoint(lat: number, lon: number) {
     setFollowUser(false);
@@ -61,6 +105,25 @@ export default function App() {
     setFollowUser(true);
   }
 
+  function handlePinLocation(lat: number, lon: number) {
+    setPinMode(false);
+    setPendingSpot({ lat, lon });
+  }
+
+  function handleEditSelection() {
+    if (selection?.spot?.custom) {
+      setPendingSpot({
+        lat: selection.spot.lat,
+        lon: selection.spot.lon,
+        editing: selection.spot,
+      });
+    }
+  }
+
+  const selectedFavorite = selection?.spot
+    ? user.isFavorite(selection.spot.id)
+    : false;
+
   return (
     <div className="kw-app">
       <header className="kw-topbar">
@@ -86,6 +149,13 @@ export default function App() {
           )}
         </button>
         <button
+          className={`kw-toggle ${pinMode ? "active" : ""}`}
+          onClick={() => setPinMode((v) => !v)}
+          title="Pin a custom spot on the map"
+        >
+          📌 {pinMode ? "Click map…" : "Add spot"}
+        </button>
+        <button
           className={`kw-locate ${followUser ? "active" : ""}`}
           onClick={handleLocateClick}
           title={geo.error ?? "Center on my location"}
@@ -102,27 +172,89 @@ export default function App() {
           followUser={followUser}
           liveStations={visibleStations}
           showLive={showLive}
+          spots={user.allSpots}
+          favoriteIds={user.favoriteIds}
+          pinMode={pinMode}
           onPickPoint={handlePickPoint}
           onPickSpot={handlePickSpot}
           onPickStation={handlePickStation}
+          onPinLocation={handlePinLocation}
           onUserDrag={() => setFollowUser(false)}
         />
         <DetailPanel
           selection={selection}
           layer={layer}
           hourIndex={hourIndex}
+          isFavorite={selectedFavorite}
+          onToggleFavorite={() =>
+            selection?.spot && user.toggleFavorite(selection.spot.id)
+          }
+          onEditSpot={selection?.spot?.custom ? handleEditSelection : undefined}
           onClose={() => setSelection(null)}
           onJumpToHour={setHourIndex}
         />
       </main>
 
       <footer className="kw-bottom">
+        <SpotForecastTable
+          spots={tableSpots}
+          forecasts={spotsForecast.byId}
+          hourIndex={hourIndex}
+          loading={spotsForecast.loading}
+          error={spotsForecast.error}
+          onPickSpot={handlePickSpot}
+          onToggleFavorite={user.toggleFavorite}
+          isFavorite={user.isFavorite}
+          onJumpToHour={setHourIndex}
+        />
         <Timeline
           times={timeAxis}
           hourIndex={hourIndex}
+          spots={tableSpots}
+          forecasts={spotsForecast.byId}
           onChange={setHourIndex}
+          onPickSpot={handlePickSpot}
         />
       </footer>
+
+      {pendingSpot && (
+        <AddSpotModal
+          initialLat={pendingSpot.lat}
+          initialLon={pendingSpot.lon}
+          existing={pendingSpot.editing}
+          onCancel={() => setPendingSpot(null)}
+          onDelete={
+            pendingSpot.editing
+              ? () => {
+                  user.removeCustom(pendingSpot.editing!.id);
+                  setSelection(null);
+                  setPendingSpot(null);
+                }
+              : undefined
+          }
+          onSave={(draft) => {
+            if (pendingSpot.editing) {
+              user.updateCustom(pendingSpot.editing.id, draft);
+              setSelection({
+                lat: draft.lat,
+                lon: draft.lon,
+                label: draft.name,
+                spot: { ...pendingSpot.editing, ...draft },
+              });
+            } else {
+              const created = user.addCustom(draft);
+              user.toggleFavorite(created.id);
+              setSelection({
+                lat: created.lat,
+                lon: created.lon,
+                label: created.name,
+                spot: created,
+              });
+            }
+            setPendingSpot(null);
+          }}
+        />
+      )}
     </div>
   );
 }
