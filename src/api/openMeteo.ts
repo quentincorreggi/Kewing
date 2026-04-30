@@ -2,7 +2,8 @@ import type { HourlyForecast } from "../types";
 
 const BASE = "https://api.open-meteo.com/v1/forecast";
 
-const HOURLY_VARS = [
+// Detail panel needs everything (per-point click).
+const DETAIL_VARS = [
   "temperature_2m",
   "apparent_temperature",
   "wind_speed_10m",
@@ -13,16 +14,26 @@ const HOURLY_VARS = [
   "precipitation",
 ].join(",");
 
+// Grid only needs what overlays render. Drops gusts / apparent / precip
+// to cut payload ~40% and stay friendlier with rate limits.
+const GRID_VARS = [
+  "temperature_2m",
+  "wind_speed_10m",
+  "wind_direction_10m",
+  "cloud_cover",
+  "uv_index",
+].join(",");
+
 interface RawHourly {
   time: string[];
-  temperature_2m: number[];
-  apparent_temperature: number[];
-  wind_speed_10m: number[];
-  wind_gusts_10m: number[];
-  wind_direction_10m: number[];
-  cloud_cover: number[];
-  uv_index: number[];
-  precipitation: number[];
+  temperature_2m?: number[];
+  apparent_temperature?: number[];
+  wind_speed_10m?: number[];
+  wind_gusts_10m?: number[];
+  wind_direction_10m?: number[];
+  cloud_cover?: number[];
+  uv_index?: number[];
+  precipitation?: number[];
 }
 
 interface RawResponseSingle {
@@ -33,25 +44,39 @@ interface RawResponseSingle {
 
 type RawResponse = RawResponseSingle | RawResponseSingle[];
 
+export class RateLimitError extends Error {
+  constructor() {
+    super("Open-Meteo rate limit (429). Try again in a minute.");
+    this.name = "RateLimitError";
+  }
+}
+
 function toForecast(raw: RawHourly): HourlyForecast {
+  const len = raw.time.length;
+  const empty = new Array(len).fill(NaN);
   return {
     time: raw.time,
-    temperature2m: raw.temperature_2m,
-    apparentTemperature: raw.apparent_temperature,
-    windSpeed10m: raw.wind_speed_10m,
-    windGusts10m: raw.wind_gusts_10m,
-    windDirection10m: raw.wind_direction_10m,
-    cloudCover: raw.cloud_cover,
-    uvIndex: raw.uv_index,
-    precipitation: raw.precipitation,
+    temperature2m: raw.temperature_2m ?? empty,
+    apparentTemperature: raw.apparent_temperature ?? empty,
+    windSpeed10m: raw.wind_speed_10m ?? empty,
+    windGusts10m: raw.wind_gusts_10m ?? empty,
+    windDirection10m: raw.wind_direction_10m ?? empty,
+    cloudCover: raw.cloud_cover ?? empty,
+    uvIndex: raw.uv_index ?? empty,
+    precipitation: raw.precipitation ?? empty,
   };
 }
 
-function buildUrl(lats: number[], lons: number[], days: number): string {
+function buildUrl(
+  lats: number[],
+  lons: number[],
+  days: number,
+  vars: string,
+): string {
   const params = new URLSearchParams({
     latitude: lats.map((v) => v.toFixed(4)).join(","),
     longitude: lons.map((v) => v.toFixed(4)).join(","),
-    hourly: HOURLY_VARS,
+    hourly: vars,
     wind_speed_unit: "kn",
     timezone: "auto",
     forecast_days: String(days),
@@ -59,26 +84,37 @@ function buildUrl(lats: number[], lons: number[], days: number): string {
   return `${BASE}?${params.toString()}`;
 }
 
+async function getJson(url: string): Promise<RawResponse> {
+  const res = await fetch(url);
+  if (res.status === 429) throw new RateLimitError();
+  if (!res.ok) throw new Error(`Open-Meteo error ${res.status}`);
+  return (await res.json()) as RawResponse;
+}
+
 export async function fetchForecast(
   lat: number,
   lon: number,
   days = 7,
 ): Promise<HourlyForecast> {
-  const res = await fetch(buildUrl([lat], [lon], days));
-  if (!res.ok) throw new Error(`Open-Meteo error ${res.status}`);
-  const data = (await res.json()) as RawResponse;
+  const data = await getJson(buildUrl([lat], [lon], days, DETAIL_VARS));
   const single = Array.isArray(data) ? data[0] : data;
   return toForecast(single.hourly);
+}
+
+export interface GridFetchResult {
+  lat: number; // requested coord, stable for caching
+  lon: number;
+  hourly: HourlyForecast;
 }
 
 export async function fetchGridForecast(
   points: { lat: number; lon: number }[],
   days = 7,
-): Promise<{ lat: number; lon: number; hourly: HourlyForecast }[]> {
+): Promise<GridFetchResult[]> {
   if (points.length === 0) return [];
-  // Open-Meteo accepts multi-location queries via comma-separated lat/lon.
-  // Cap each request at 80 points to stay well under URL/server limits.
-  const CHUNK = 80;
+  // 100 points per call keeps URL well under 8 KB and stays as a single
+  // request per viewport refresh, which matters for the per-minute quota.
+  const CHUNK = 100;
   const chunks: { lat: number; lon: number }[][] = [];
   for (let i = 0; i < points.length; i += CHUNK) {
     chunks.push(points.slice(i, i + CHUNK));
@@ -89,14 +125,16 @@ export async function fetchGridForecast(
         chunk.map((p) => p.lat),
         chunk.map((p) => p.lon),
         days,
+        GRID_VARS,
       );
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`Open-Meteo error ${res.status}`);
-      const data = (await res.json()) as RawResponse;
+      const data = await getJson(url);
       const arr = Array.isArray(data) ? data : [data];
-      return arr.map((entry) => ({
-        lat: entry.latitude,
-        lon: entry.longitude,
+      // Open-Meteo preserves request order; pair with requested coords so
+      // cache keys stay stable across runs (response coords are snapped to
+      // the model grid and would jitter our cache).
+      return arr.map((entry, i) => ({
+        lat: chunk[i]?.lat ?? entry.latitude,
+        lon: chunk[i]?.lon ?? entry.longitude,
         hourly: toForecast(entry.hourly),
       }));
     }),
