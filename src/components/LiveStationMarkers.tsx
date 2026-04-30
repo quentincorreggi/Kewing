@@ -12,10 +12,11 @@ interface Props {
 
 function html(s: LiveStation): string {
   const fresh = isStationFresh(s);
-  const speed = isFinite(s.windAvg) ? s.windAvg : 0;
   const heading = isFinite(s.windHeading) ? windFlowAngle(s.windHeading) : 0;
   const color = isFinite(s.windAvg) ? windColor(s.windAvg) : "#3a4a5e";
   const opacity = fresh ? 1 : 0.45;
+  const avg = isFinite(s.windAvg) ? Math.round(s.windAvg) : null;
+  const gust = isFinite(s.windMax) ? Math.round(s.windMax) : null;
   return `
     <div class="kw-live" style="opacity:${opacity}">
       <div class="kw-live-arrow" style="transform: rotate(${heading}deg); background:${color}">
@@ -25,7 +26,7 @@ function html(s: LiveStation): string {
         </svg>
       </div>
       <div class="kw-live-badge" style="background:${color}">
-        ${isFinite(speed) ? Math.round(speed) : "—"}
+        <span class="kw-live-avg">${avg ?? "—"}</span><span class="kw-live-sep">·</span><span class="kw-live-gust">${gust ?? "—"}</span>
       </div>
       <div class="kw-live-tag">LIVE</div>
     </div>
@@ -38,16 +39,18 @@ export default function LiveStationMarkers({ stations, onSelect }: Props) {
       const icon = L.divIcon({
         className: "kw-live-wrap",
         html: html(s),
-        iconSize: [40, 48],
-        iconAnchor: [20, 24],
+        iconSize: [56, 54],
+        iconAnchor: [28, 24],
       });
+      const avgText = isFinite(s.windAvg) ? Math.round(s.windAvg) + " kn" : "no data";
+      const gustText = isFinite(s.windMax) ? `, gust ${Math.round(s.windMax)} kn` : "";
       return (
         <Marker
           key={s.id}
           position={[s.lat, s.lon]}
           icon={icon}
           eventHandlers={{ click: () => onSelect(s) }}
-          title={`${s.name} — ${isFinite(s.windAvg) ? Math.round(s.windAvg) + " kn" : "no data"}`}
+          title={`${s.name} — ${avgText}${gustText}`}
           zIndexOffset={1000}
         />
       );
