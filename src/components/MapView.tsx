@@ -3,17 +3,24 @@ import { MapContainer, TileLayer, useMap, useMapEvents } from "react-leaflet";
 import L from "leaflet";
 import LayerOverlay from "./LayerOverlay";
 import SpotMarkers from "./SpotMarkers";
+import LiveStationMarkers from "./LiveStationMarkers";
+import Legend from "./Legend";
 import { useGridForecast } from "../hooks/useGridForecast";
 import type { Bounds } from "../utils/grid";
 import type { LayerKind, Spot } from "../types";
+import type { LiveStation } from "../api/pioupiou";
 
 interface Props {
   layer: LayerKind;
   hourIndex: number;
   userPosition: { lat: number; lon: number } | null;
   followUser: boolean;
+  liveStations: LiveStation[];
+  showLive: boolean;
   onPickPoint: (lat: number, lon: number) => void;
   onPickSpot: (spot: Spot) => void;
+  onPickStation: (station: LiveStation) => void;
+  onUserDrag: () => void;
 }
 
 function FollowUser({ position, follow }: { position: { lat: number; lon: number } | null; follow: boolean }) {
@@ -49,15 +56,18 @@ function UserMarker({ position }: { position: { lat: number; lon: number } | nul
 function ViewportTracker({
   onChange,
   onClick,
+  onUserDrag,
 }: {
   onChange: (bounds: Bounds, zoom: number) => void;
   onClick: (lat: number, lon: number) => void;
+  onUserDrag: () => void;
 }) {
   const map = useMapEvents({
     moveend: () => emit(),
     zoomend: () => emit(),
     load: () => emit(),
     click: (e) => onClick(e.latlng.lat, e.latlng.lng),
+    dragstart: () => onUserDrag(),
   });
 
   function emit() {
@@ -82,8 +92,12 @@ export default function MapView({
   hourIndex,
   userPosition,
   followUser,
+  liveStations,
+  showLive,
   onPickPoint,
   onPickSpot,
+  onPickStation,
+  onUserDrag,
 }: Props) {
   const [bounds, setBounds] = useState<Bounds | null>(null);
   const [zoom, setZoom] = useState(5);
@@ -107,12 +121,17 @@ export default function MapView({
             setZoom(z);
           }}
           onClick={onPickPoint}
+          onUserDrag={onUserDrag}
         />
         <FollowUser position={userPosition} follow={followUser} />
         <UserMarker position={userPosition} />
         <SpotMarkers onSelect={onPickSpot} />
         <LayerOverlay cells={grid.cells} hourIndex={hourIndex} layer={layer} />
+        {showLive && (
+          <LiveStationMarkers stations={liveStations} onSelect={onPickStation} />
+        )}
       </MapContainer>
+      <Legend layer={layer} stepDeg={grid.step || 1} />
       {grid.loading && <div className="kw-loading">Loading forecast…</div>}
       {grid.error && <div className="kw-error">{grid.error}</div>}
     </div>

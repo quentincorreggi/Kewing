@@ -3,9 +3,26 @@ import { WIND_BANDS } from "../utils/wind";
 
 interface Props {
   layer: LayerKind;
+  stepDeg: number;
 }
 
-export default function Legend({ layer }: Props) {
+function describeStep(stepDeg: number): { res: string; model: string } {
+  // Approx km per degree latitude.
+  const km = stepDeg * 111;
+  if (stepDeg <= 0.02) return { res: `~${km.toFixed(1)} km`, model: "AROME HD (W. Europe)" };
+  if (stepDeg <= 0.05) return { res: `~${km.toFixed(1)} km`, model: "AROME / ICON-D2" };
+  if (stepDeg <= 0.15) return { res: `~${Math.round(km)} km`, model: "AROME / ICON" };
+  return { res: `~${Math.round(km)} km`, model: "GFS / ECMWF / ARPEGE" };
+}
+
+export default function Legend({ layer, stepDeg }: Props) {
+  const { res, model } = describeStep(stepDeg);
+  const source = (
+    <div className="kw-legend-source">
+      Grid {res} · {model}
+    </div>
+  );
+
   if (layer === "wind") {
     return (
       <div className="kw-legend">
@@ -18,6 +35,7 @@ export default function Legend({ layer }: Props) {
             </span>
           ))}
         </div>
+        {source}
       </div>
     );
   }
@@ -41,6 +59,7 @@ export default function Legend({ layer }: Props) {
             </span>
           ))}
         </div>
+        {source}
       </div>
     );
   }
@@ -62,6 +81,7 @@ export default function Legend({ layer }: Props) {
           </span>
         ))}
       </div>
+      {source}
     </div>
   );
 }

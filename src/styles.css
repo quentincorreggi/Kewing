@@ -63,20 +63,55 @@ button {
   line-height: 1;
 }
 
-.kw-locate {
-  margin-left: auto;
+.kw-locate,
+.kw-toggle {
   padding: 6px 10px;
   border-radius: 999px;
   border: 1px solid #2a3954;
   background: #0f1729;
   color: #cdd6e1;
   font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
-.kw-locate.active {
+.kw-locate {
+  margin-left: auto;
+}
+
+.kw-locate.active,
+.kw-toggle.active {
   background: #1d4ed8;
   color: white;
   border-color: #2563eb;
+}
+
+.kw-live-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff3366;
+  box-shadow: 0 0 0 0 rgba(255, 51, 102, 0.6);
+  animation: kw-blink 1.5s ease-out infinite;
+}
+
+@keyframes kw-blink {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 51, 102, 0.6);
+  }
+  100% {
+    box-shadow: 0 0 0 8px rgba(255, 51, 102, 0);
+  }
+}
+
+.kw-toggle-count {
+  font-size: 10px;
+  background: rgba(255, 255, 255, 0.18);
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-weight: 700;
 }
 
 .kw-locate:disabled {
@@ -205,6 +240,78 @@ button {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
 }
 
+/* Live station markers (Pioupiou) */
+.kw-live-wrap {
+  background: transparent !important;
+  border: none !important;
+}
+
+.kw-live {
+  position: relative;
+  width: 56px;
+  height: 54px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45));
+}
+
+.kw-live-arrow {
+  width: 22px;
+  height: 30px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center;
+  transition: transform 0.4s ease;
+}
+
+.kw-live-badge {
+  position: absolute;
+  bottom: -6px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #0b1220;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1.5px solid #fff;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: baseline;
+  line-height: 1;
+}
+
+.kw-live-avg {
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.kw-live-sep {
+  margin: 0 3px;
+  opacity: 0.55;
+  font-weight: 700;
+}
+
+.kw-live-gust {
+  font-size: 10px;
+  font-weight: 700;
+  opacity: 0.85;
+}
+
+.kw-live-tag {
+  position: absolute;
+  top: -10px;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  color: #ff3366;
+  background: #fff;
+  padding: 1px 4px;
+  border-radius: 3px;
+  border: 1px solid #ff3366;
+}
+
 /* Spot markers */
 .kw-spot-wrap {
   background: transparent !important;
@@ -299,6 +406,14 @@ button {
   height: 10px;
   border-radius: 2px;
   display: inline-block;
+}
+
+.kw-legend-source {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #1f2a3d;
+  font-size: 10px;
+  color: #8a97a9;
 }
 
 /* Timeline */
@@ -519,6 +634,42 @@ button {
   font-size: 11px;
 }
 
+/* Live observation block in the detail panel */
+.kw-live-block {
+  padding: 10px 14px;
+  border-bottom: 1px solid #1f2a3d;
+  background: linear-gradient(180deg, rgba(255, 51, 102, 0.08), transparent);
+}
+
+.kw-live-block-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+
+.kw-live-block-head .kw-live-tag {
+  position: static;
+  border: none;
+  background: #ff3366;
+  color: #fff;
+}
+
+.kw-live-block-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  font-size: 12px;
+}
+
+.kw-live-block-grid .kw-muted {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  margin-bottom: 2px;
+}
+
 .kw-muted {
   color: #8a97a9;
   font-size: 11px;
@@ -543,6 +694,11 @@ button {
 
   .kw-layer-btn span:not(.kw-layer-icon) {
     display: none;
+  }
+
+  .kw-toggle {
+    padding: 5px 8px;
+    font-size: 12px;
   }
 
   .kw-detail {

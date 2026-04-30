@@ -1,39 +1,45 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 export interface GeoState {
   position: { lat: number; lon: number } | null;
   error: string | null;
   loading: boolean;
+  refresh: () => void;
 }
 
-export function useGeolocation(enabled: boolean): GeoState {
-  const [state, setState] = useState<GeoState>({
-    position: null,
-    error: null,
-    loading: enabled,
-  });
+// One-shot geolocation. We avoid watchPosition because each position update
+// would re-snap the map and trigger a fresh forecast fetch — burning Open-
+// Meteo quota for what should be a cheap UI nicety. The locate button can
+// call refresh() to ask again.
+export function useGeolocation(autoRequest: boolean): GeoState {
+  const [position, setPosition] = useState<{ lat: number; lon: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(autoRequest);
 
-  useEffect(() => {
-    if (!enabled) return;
+  const request = useCallback(() => {
     if (!("geolocation" in navigator)) {
-      setState({ position: null, error: "Geolocation not supported", loading: false });
+      setError("Geolocation not supported");
+      setLoading(false);
       return;
     }
-    const id = navigator.geolocation.watchPosition(
+    setLoading(true);
+    navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setState({
-          position: { lat: pos.coords.latitude, lon: pos.coords.longitude },
-          error: null,
-          loading: false,
-        });
+        setPosition({ lat: pos.coords.latitude, lon: pos.coords.longitude });
+        setError(null);
+        setLoading(false);
       },
       (err) => {
-        setState({ position: null, error: err.message, loading: false });
+        setError(err.message);
+        setLoading(false);
       },
-      { enableHighAccuracy: false, maximumAge: 60_000, timeout: 10_000 },
+      { enableHighAccuracy: false, maximumAge: 5 * 60_000, timeout: 10_000 },
     );
-    return () => navigator.geolocation.clearWatch(id);
-  }, [enabled]);
+  }, []);
 
-  return state;
+  useEffect(() => {
+    if (autoRequest) request();
+  }, [autoRequest, request]);
+
+  return { position, error, loading, refresh: request };
 }
