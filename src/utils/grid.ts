@@ -45,14 +45,18 @@ function decimate<T>(arr: T[], target: number): T[] {
 }
 
 // Choose an appropriate step (degrees) for the current zoom level.
-// Open-Meteo's default forecast model is ~11 km, so the finest meaningful
-// step is roughly 0.1°. Coarser zooms widen the step to keep the request
-// count manageable while still painting the whole viewport.
+// Open-Meteo's free tier bills per location (not per HTTP request), so we
+// keep the grid sparse and lean on caching. Step roughly doubles per zoom
+// level out, capped near the model's ~11 km native resolution at the
+// closest zooms.
 export function stepForZoom(zoom: number): number {
-  if (zoom >= 10) return 0.1;
-  if (zoom >= 8) return 0.2;
-  if (zoom >= 6) return 0.4;
-  if (zoom >= 5) return 0.8;
-  if (zoom >= 4) return 1.5;
-  return 3;
+  if (zoom >= 11) return 0.1;
+  if (zoom >= 10) return 0.15;
+  if (zoom >= 9) return 0.2;
+  if (zoom >= 8) return 0.3;
+  if (zoom >= 7) return 0.5;
+  if (zoom >= 6) return 0.8;
+  if (zoom >= 5) return 1.2;
+  if (zoom >= 4) return 2;
+  return 4;
 }

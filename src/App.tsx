@@ -49,6 +49,11 @@ export default function App() {
     });
   }
 
+  function handleLocateClick() {
+    geo.refresh();
+    setFollowUser(true);
+  }
+
   return (
     <div className="kw-app">
       <header className="kw-topbar">
@@ -59,9 +64,8 @@ export default function App() {
         <LayerSwitcher value={layer} onChange={setLayer} />
         <button
           className={`kw-locate ${followUser ? "active" : ""}`}
-          onClick={() => setFollowUser(true)}
+          onClick={handleLocateClick}
           title={geo.error ?? "Center on my location"}
-          disabled={!geo.position}
         >
           {geo.loading ? "…" : geo.position ? "📍 Me" : "📍"}
         </button>
@@ -75,6 +79,7 @@ export default function App() {
           followUser={followUser}
           onPickPoint={handlePickPoint}
           onPickSpot={handlePickSpot}
+          onUserDrag={() => setFollowUser(false)}
         />
         <Legend layer={layer} />
         <DetailPanel

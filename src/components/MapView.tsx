@@ -14,6 +14,7 @@ interface Props {
   followUser: boolean;
   onPickPoint: (lat: number, lon: number) => void;
   onPickSpot: (spot: Spot) => void;
+  onUserDrag: () => void;
 }
 
 function FollowUser({ position, follow }: { position: { lat: number; lon: number } | null; follow: boolean }) {
@@ -49,15 +50,18 @@ function UserMarker({ position }: { position: { lat: number; lon: number } | nul
 function ViewportTracker({
   onChange,
   onClick,
+  onUserDrag,
 }: {
   onChange: (bounds: Bounds, zoom: number) => void;
   onClick: (lat: number, lon: number) => void;
+  onUserDrag: () => void;
 }) {
   const map = useMapEvents({
     moveend: () => emit(),
     zoomend: () => emit(),
     load: () => emit(),
     click: (e) => onClick(e.latlng.lat, e.latlng.lng),
+    dragstart: () => onUserDrag(),
   });
 
   function emit() {
@@ -84,6 +88,7 @@ export default function MapView({
   followUser,
   onPickPoint,
   onPickSpot,
+  onUserDrag,
 }: Props) {
   const [bounds, setBounds] = useState<Bounds | null>(null);
   const [zoom, setZoom] = useState(5);
@@ -107,6 +112,7 @@ export default function MapView({
             setZoom(z);
           }}
           onClick={onPickPoint}
+          onUserDrag={onUserDrag}
         />
         <FollowUser position={userPosition} follow={followUser} />
         <UserMarker position={userPosition} />

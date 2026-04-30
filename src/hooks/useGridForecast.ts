@@ -46,7 +46,9 @@ export function useGridForecast(
 
     debounceRef.current = window.setTimeout(() => {
       const step = stepForZoom(zoom);
-      const points = gridForBounds(bounds, step, 100);
+      // Open-Meteo's free tier bills per location; 40 keeps a viewport
+      // refresh well under a single 600/min slot, even on a fresh session.
+      const points = gridForBounds(bounds, step, 40);
 
       // Partition into cached vs missing.
       const cached: GridCell[] = [];
@@ -116,7 +118,7 @@ export function useGridForecast(
             });
           }
         });
-    }, 400);
+    }, 800);
 
     return () => {
       if (debounceRef.current) window.clearTimeout(debounceRef.current);
