@@ -40,14 +40,15 @@ const RATE_LIMIT_COOLDOWN_MS = 60_000;
 // Base shore band — the grid step has to be roughly ≤ this for the band
 // to actually catch a land/sea pair between adjacent cells.
 const SHORE_BAND_KM_BASE = 20;
-// At low zoom, adjacent cells are tens of km apart and the 20 km band
-// can't bridge them. Relax the band to ~1.5× the step so the filter still
-// keeps the visible shoreline instead of blanking the map. Worst case at
-// extreme zoom-out the band swallows the whole viewport, which is what
-// we want — there's no useful "shore band" at world scale anyway.
+// At low zoom adjacent cells are tens of km apart, so a 20 km band can
+// only bridge the immediately neighbouring cell — anything two steps
+// inland (or out at sea) gets dropped and the map ends up nearly empty.
+// Scaling at ~3× the step keeps roughly a 3-cell-deep coastal strip
+// regardless of zoom, which matches what "near the shore" looks like
+// visually.
 function shoreBandForStep(stepDeg: number): number {
   const stepKm = stepDeg * 111;
-  return Math.max(SHORE_BAND_KM_BASE, stepKm * 1.5);
+  return Math.max(SHORE_BAND_KM_BASE, stepKm * 3);
 }
 
 interface PointWithElev {
@@ -134,6 +135,7 @@ export function useGridForecast(
           needElev.push(p);
         }
 
+        let elevRateLimited = false;
         if (needElev.length > 0 && !stillCooling) {
           setState((s) => ({ ...s, loading: true, error: null, step }));
           try {
@@ -147,20 +149,12 @@ export function useGridForecast(
           } catch (e) {
             if (reqId !== reqIdRef.current) return;
             if (e instanceof RateLimitError) {
-              setState((s) => ({
-                ...s,
-                cells: s.cells,
-                loading: false,
-                error:
-                  "Rate-limited by Open-Meteo. Pausing fetches for 60s — cached cells still shown.",
-                rateLimitedUntil: Date.now() + RATE_LIMIT_COOLDOWN_MS,
-                step,
-              }));
-              return;
+              elevRateLimited = true;
             }
-            // Non-rate-limit failure: skip the elevation filter for this
-            // refresh so the user still sees forecasts. Points without a
-            // resolved elevation get treated as "unknown" below.
+            // Fall through with whatever elevations we already had cached.
+            // Cells without elevation will be treated as "unknown" by the
+            // filter below, and we'll still surface any cached forecasts
+            // we already have for the viewport.
           }
         }
 
@@ -176,10 +170,19 @@ export function useGridForecast(
         const land = known.filter((p) => p.elevation > 0);
         const sea = known.filter((p) => p.elevation <= 0);
         const bandKm = shoreBandForStep(step);
-        const kept: PointWithElev[] = enriched.filter((p) => {
-          if (!isFinite(p.elevation)) return true;
-          return isNearShore(p, land, sea, bandKm);
-        });
+        // The filter needs both classes to be meaningful — otherwise
+        // isNearShore drops every cell because there's nothing of the
+        // opposite class to bridge to. This happens when the viewport is
+        // entirely over land or entirely over water, OR when most cells
+        // haven't had their elevation fetched yet (e.g. fresh viewport
+        // during a rate-limit cooldown).
+        const haveBothClasses = land.length > 0 && sea.length > 0;
+        const kept: PointWithElev[] = haveBothClasses
+          ? enriched.filter((p) => {
+              if (!isFinite(p.elevation)) return true;
+              return isNearShore(p, land, sea, bandKm);
+            })
+          : enriched;
 
         // 3. Resolve forecasts for kept points only.
         const cached: GridCell[] = [];
@@ -200,15 +203,28 @@ export function useGridForecast(
 
         if (reqId !== reqIdRef.current) return;
 
-        if (missing.length === 0 || stillCooling) {
+        const cooling = stillCooling || elevRateLimited;
+        if (missing.length === 0 || cooling) {
           setState((s) => ({
             ...s,
-            cells: cached,
+            // During a rate-limit cooldown we have nothing fresh to fetch;
+            // if the new viewport hadn't been fetched before, `cached` is
+            // empty. Keep showing the previous cells in that case so the
+            // user has context instead of staring at a blank map.
+            cells: cooling && cached.length === 0 ? s.cells : cached,
             step,
             baseTime: cached[0]?.hourly.time ?? s.baseTime,
             loading: false,
-            rateLimitedUntil: stillCooling ? s.rateLimitedUntil : null,
-            error: stillCooling ? s.error : null,
+            rateLimitedUntil: elevRateLimited
+              ? Date.now() + RATE_LIMIT_COOLDOWN_MS
+              : stillCooling
+              ? s.rateLimitedUntil
+              : null,
+            error: elevRateLimited
+              ? "Rate-limited by Open-Meteo. Pausing fetches for 60s — cached cells still shown."
+              : stillCooling
+              ? s.error
+              : null,
           }));
           return;
         }
@@ -235,26 +251,23 @@ export function useGridForecast(
           });
         } catch (e) {
           if (reqId !== reqIdRef.current) return;
-          if (e instanceof RateLimitError) {
-            setState({
-              cells: cached,
-              loading: false,
-              error:
-                "Rate-limited by Open-Meteo. Pausing fetches for 60s — cached cells still shown.",
-              rateLimitedUntil: Date.now() + RATE_LIMIT_COOLDOWN_MS,
-              step,
-              baseTime: cached[0]?.hourly.time ?? [],
-            });
-          } else {
-            setState({
-              cells: cached,
-              loading: false,
-              error: String(e),
-              rateLimitedUntil: null,
-              step,
-              baseTime: cached[0]?.hourly.time ?? [],
-            });
-          }
+          // Same idea as the cooldown branch above: don't blank the map
+          // just because this fetch failed — fall back to the previous
+          // cells when the new viewport had nothing cached.
+          setState((s) => ({
+            cells: cached.length > 0 ? cached : s.cells,
+            loading: false,
+            error:
+              e instanceof RateLimitError
+                ? "Rate-limited by Open-Meteo. Pausing fetches for 60s — cached cells still shown."
+                : String(e),
+            rateLimitedUntil:
+              e instanceof RateLimitError
+                ? Date.now() + RATE_LIMIT_COOLDOWN_MS
+                : null,
+            step,
+            baseTime: cached[0]?.hourly.time ?? s.baseTime,
+          }));
         }
       }
     }, 800);
