@@ -14,11 +14,12 @@ const DETAIL_VARS = [
   "precipitation",
 ].join(",");
 
-// Grid only needs what overlays render. Drops gusts / apparent / precip
-// to cut payload ~40% and stay friendlier with rate limits.
+// Grid needs what overlays render, plus gusts so each arrow can show
+// avg/gust knots. Apparent temp / precip stay out to keep payloads small.
 const GRID_VARS = [
   "temperature_2m",
   "wind_speed_10m",
+  "wind_gusts_10m",
   "wind_direction_10m",
   "cloud_cover",
   "uv_index",

@@ -4,7 +4,8 @@ import type { HourlyForecast } from "../types";
 // and dramatically reduces request volume during a session — and across
 // reloads thanks to localStorage persistence.
 const TTL_MS = 30 * 60 * 1000;
-const STORAGE_KEY = "kewing.forecastCache.v1";
+// v2 adds wind_gusts_10m to the grid payload — older entries lack it.
+const STORAGE_KEY = "kewing.forecastCache.v2";
 const FLUSH_DEBOUNCE_MS = 1500;
 
 interface Entry {

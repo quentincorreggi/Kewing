@@ -52,6 +52,7 @@ export default function LiveStationMarkers({ stations, onSelect }: Props) {
           eventHandlers={{ click: () => onSelect(s) }}
           title={`${s.name} — ${avgText}${gustText}`}
           zIndexOffset={1000}
+          bubblingMouseEvents={false}
         />
       );
     });
