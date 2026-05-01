@@ -40,6 +40,7 @@ interface RawHourly {
 interface RawResponseSingle {
   latitude: number;
   longitude: number;
+  elevation?: number;
   hourly: RawHourly;
 }
 
@@ -111,6 +112,8 @@ export async function fetchForecast(
 export interface GridFetchResult {
   lat: number; // requested coord, stable for caching
   lon: number;
+  /** Model elevation in meters; <= 0 means the grid point is over water. */
+  elevation: number;
   hourly: HourlyForecast;
 }
 
@@ -142,6 +145,7 @@ export async function fetchGridForecast(
       return arr.map((entry, i) => ({
         lat: chunk[i]?.lat ?? entry.latitude,
         lon: chunk[i]?.lon ?? entry.longitude,
+        elevation: entry.elevation ?? 0,
         hourly: toForecast(entry.hourly),
       }));
     }),

@@ -4,12 +4,13 @@ import type { HourlyForecast } from "../types";
 // and dramatically reduces request volume during a session — and across
 // reloads thanks to localStorage persistence.
 const TTL_MS = 30 * 60 * 1000;
-// v2 adds wind_gusts_10m to the grid payload — older entries lack it.
-const STORAGE_KEY = "kewing.forecastCache.v2";
+// v3 also stores elevation alongside the hourly forecast.
+const STORAGE_KEY = "kewing.forecastCache.v3";
 const FLUSH_DEBOUNCE_MS = 1500;
 
 interface Entry {
   hourly: HourlyForecast;
+  elevation: number;
   fetchedAt: number;
 }
 
@@ -74,7 +75,12 @@ function flushNow(): void {
   }
 }
 
-export function getCached(lat: number, lon: number): HourlyForecast | null {
+export interface CachedCell {
+  hourly: HourlyForecast;
+  elevation: number;
+}
+
+export function getCached(lat: number, lon: number): CachedCell | null {
   loadFromStorage();
   const k = key(lat, lon);
   const e = store.get(k);
@@ -84,12 +90,17 @@ export function getCached(lat: number, lon: number): HourlyForecast | null {
     scheduleFlush();
     return null;
   }
-  return e.hourly;
+  return { hourly: e.hourly, elevation: e.elevation };
 }
 
-export function putCached(lat: number, lon: number, hourly: HourlyForecast): void {
+export function putCached(
+  lat: number,
+  lon: number,
+  hourly: HourlyForecast,
+  elevation: number,
+): void {
   loadFromStorage();
-  store.set(key(lat, lon), { hourly, fetchedAt: Date.now() });
+  store.set(key(lat, lon), { hourly, elevation, fetchedAt: Date.now() });
   scheduleFlush();
 }
 

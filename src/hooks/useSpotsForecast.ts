@@ -52,7 +52,7 @@ export function useSpotsForecast(spots: Spot[]): SpotsForecastState {
     const missing: { id: string; lat: number; lon: number }[] = [];
     for (const s of spots) {
       const hit = getCached(s.lat, s.lon);
-      if (hit) next.set(s.id, hit);
+      if (hit) next.set(s.id, hit.hourly);
       else missing.push({ id: s.id, lat: s.lat, lon: s.lon });
     }
 
@@ -82,7 +82,7 @@ export function useSpotsForecast(spots: Spot[]): SpotsForecastState {
         results.forEach((r, i) => {
           const id = missing[i]?.id;
           if (!id) return;
-          putCached(r.lat, r.lon, r.hourly);
+          putCached(r.lat, r.lon, r.hourly, r.elevation);
           merged.set(id, r.hourly);
         });
         setById(merged);

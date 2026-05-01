@@ -8,6 +8,8 @@ import type { HourlyForecast } from "../types";
 export interface GridCell {
   lat: number;
   lon: number;
+  /** Model elevation (m). <= 0 ≈ over water. */
+  elevation: number;
   hourly: HourlyForecast;
 }
 
@@ -55,7 +57,13 @@ export function useGridForecast(
       const missing: { lat: number; lon: number }[] = [];
       for (const p of points) {
         const hit = getCached(p.lat, p.lon);
-        if (hit) cached.push({ lat: p.lat, lon: p.lon, hourly: hit });
+        if (hit)
+          cached.push({
+            lat: p.lat,
+            lon: p.lon,
+            elevation: hit.elevation,
+            hourly: hit.hourly,
+          });
         else missing.push(p);
       }
 
@@ -85,7 +93,7 @@ export function useGridForecast(
       fetchGridForecast(missing, 7)
         .then((fresh) => {
           if (reqId !== reqIdRef.current) return;
-          for (const c of fresh) putCached(c.lat, c.lon, c.hourly);
+          for (const c of fresh) putCached(c.lat, c.lon, c.hourly, c.elevation);
           const cells = [...cached, ...fresh];
           setState({
             cells,
