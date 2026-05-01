@@ -2,6 +2,8 @@
 
 A personal, wingfoil-tuned weather forecast map. Web-based, mobile + desktop.
 
+**Live**: https://quentincorreggi.github.io/Kewing/
+
 ## What it does (v1)
 
 - Full-screen interactive map (Leaflet + OpenStreetMap tiles)
