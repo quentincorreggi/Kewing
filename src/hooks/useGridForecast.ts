@@ -42,11 +42,28 @@ const RATE_LIMIT_COOLDOWN_MS = 60_000;
 const LAND_BAND_KM = 20;
 const SEA_BAND_KM = 10;
 
+// Hard cap on rendered arrows. At very low zoom, the band can hold thousands
+// of cells across all of Europe's coast — that would blow past Open-Meteo's
+// 600 req/min quota and clutter the screen. Cells are evenly subsampled.
+const MAX_KEPT_CELLS = 500;
+
 function inShoreBand(p: LatLng): boolean {
   const d = signedDistanceToShoreKm(p.lat, p.lon);
   if (!isFinite(d)) return false;
   // d < 0 → inland; d > 0 → offshore.
   return d >= -LAND_BAND_KM && d <= SEA_BAND_KM;
+}
+
+function evenSubsample<T>(arr: T[], max: number): T[] {
+  if (arr.length <= max) return arr;
+  // Even stride preserves spatial spread because gridForBounds emits points
+  // row-by-row, so successive entries are spread across longitude.
+  const stride = arr.length / max;
+  const out: T[] = [];
+  for (let i = 0; i < max; i++) {
+    out.push(arr[Math.floor(i * stride)]);
+  }
+  return out;
 }
 
 export function useGridForecast(
@@ -65,10 +82,12 @@ export function useGridForecast(
     debounceRef.current = window.setTimeout(() => {
       const reqId = ++reqIdRef.current;
       const desired = stepForZoom(zoom);
-      // The render grid is now sized purely for visual density; the shore
-      // filter runs on each grid point against the static coastline, so we
-      // can budget more cells without paying for elevation calls.
-      const grid = gridForBounds(bounds, desired, 400);
+      // Generate at the target zoom step *without* shrinking it to fit a
+      // viewport budget — the shore filter throws away the vast majority
+      // of candidates anyway, so capping pre-filter forces the step up,
+      // which is what made low zooms render only a handful of arrows.
+      // The 20000 sanity cap only triggers near global zoom-outs.
+      const grid = gridForBounds(bounds, desired, 20000);
       const points = grid.points;
       const step = grid.step;
 
@@ -105,7 +124,7 @@ export function useGridForecast(
         }
         if (reqId !== reqIdRef.current) return;
 
-        const kept = points.filter(inShoreBand);
+        const kept = evenSubsample(points.filter(inShoreBand), MAX_KEPT_CELLS);
 
         // Resolve forecasts for kept points only.
         const cached: GridCell[] = [];
