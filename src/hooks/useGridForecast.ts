@@ -37,9 +37,18 @@ const EMPTY: GridState = {
 };
 
 const RATE_LIMIT_COOLDOWN_MS = 60_000;
-// Keep arrows only on land or water within this band of any land cell. The
-// upstream filter means we don't even fetch a forecast for cells outside it.
-const SHORE_BAND_KM = 20;
+// Base shore band — the grid step has to be roughly ≤ this for the band
+// to actually catch a land/sea pair between adjacent cells.
+const SHORE_BAND_KM_BASE = 20;
+// At low zoom, adjacent cells are tens of km apart and the 20 km band
+// can't bridge them. Relax the band to ~1.5× the step so the filter still
+// keeps the visible shoreline instead of blanking the map. Worst case at
+// extreme zoom-out the band swallows the whole viewport, which is what
+// we want — there's no useful "shore band" at world scale anyway.
+function shoreBandForStep(stepDeg: number): number {
+  const stepKm = stepDeg * 111;
+  return Math.max(SHORE_BAND_KM_BASE, stepKm * 1.5);
+}
 
 interface PointWithElev {
   lat: number;
@@ -51,15 +60,16 @@ function isNearShore(
   p: PointWithElev,
   land: PointWithElev[],
   sea: PointWithElev[],
+  bandKm: number,
 ): boolean {
   const others = p.elevation > 0 ? sea : land;
   if (others.length === 0) return false;
   // Coarse latitude pre-filter so each lookup is O(k) for the few cells in
   // the same row band, not O(n).
-  const latWindow = SHORE_BAND_KM / 111 + 0.05;
+  const latWindow = bandKm / 111 + 0.05;
   for (const o of others) {
     if (Math.abs(o.lat - p.lat) > latWindow) continue;
-    if (distKm(p, o) <= SHORE_BAND_KM) return true;
+    if (distKm(p, o) <= bandKm) return true;
   }
   return false;
 }
@@ -165,9 +175,10 @@ export function useGridForecast(
         const known = enriched.filter((p) => isFinite(p.elevation));
         const land = known.filter((p) => p.elevation > 0);
         const sea = known.filter((p) => p.elevation <= 0);
+        const bandKm = shoreBandForStep(step);
         const kept: PointWithElev[] = enriched.filter((p) => {
           if (!isFinite(p.elevation)) return true;
-          return isNearShore(p, land, sea);
+          return isNearShore(p, land, sea, bandKm);
         });
 
         // 3. Resolve forecasts for kept points only.
