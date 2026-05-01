@@ -1,6 +1,7 @@
 import type { HourlyForecast } from "../types";
 
 const BASE = "https://api.open-meteo.com/v1/forecast";
+const ELEVATION_BASE = "https://api.open-meteo.com/v1/elevation";
 
 // Detail panel needs everything (per-point click).
 const DETAIL_VARS = [
@@ -97,6 +98,33 @@ async function getJson(url: string): Promise<RawResponse> {
   if (res.status === 429) throw new RateLimitError();
   if (!res.ok) throw new Error(`Open-Meteo error ${res.status}`);
   return (await res.json()) as RawResponse;
+}
+
+/**
+ * Batched elevation lookup. Used to classify grid points (land vs water)
+ * before deciding which ones are worth fetching a forecast for. Elevation
+ * data is static, so the result is meant to live in a long-lived cache.
+ */
+export async function fetchElevation(
+  points: { lat: number; lon: number }[],
+): Promise<number[]> {
+  if (points.length === 0) return [];
+  const CHUNK = 100;
+  const out: number[] = [];
+  for (let i = 0; i < points.length; i += CHUNK) {
+    const chunk = points.slice(i, i + CHUNK);
+    const params = new URLSearchParams({
+      latitude: chunk.map((p) => p.lat.toFixed(4)).join(","),
+      longitude: chunk.map((p) => p.lon.toFixed(4)).join(","),
+    });
+    const res = await fetch(`${ELEVATION_BASE}?${params.toString()}`);
+    if (res.status === 429) throw new RateLimitError();
+    if (!res.ok) throw new Error(`Open-Meteo elevation error ${res.status}`);
+    const data = (await res.json()) as { elevation: number | number[] };
+    if (Array.isArray(data.elevation)) out.push(...data.elevation);
+    else out.push(data.elevation);
+  }
+  return out;
 }
 
 export async function fetchForecast(

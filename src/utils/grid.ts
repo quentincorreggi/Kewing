@@ -50,6 +50,24 @@ export function gridForBounds(
   return points;
 }
 
+// Great-circle distance in km. Cheap enough to call on every grid pair
+// (n is small, capped by maxPoints) so we don't need a spatial index.
+export function distKm(
+  a: { lat: number; lon: number },
+  b: { lat: number; lon: number },
+): number {
+  const R = 6371;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLon = toRad(b.lon - a.lon);
+  const lat1 = toRad(a.lat);
+  const lat2 = toRad(b.lat);
+  const x =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+}
+
 // Choose the desired grid step (degrees) for the current zoom level.
 // At high zoom we descend to ~0.013° (~1.5 km), which is AROME HD's
 // native resolution over Western Europe — Open-Meteo's `best_match` model

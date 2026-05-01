@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { fetchGridForecast, RateLimitError } from "../api/openMeteo";
+import {
+  fetchElevation,
+  fetchGridForecast,
+  RateLimitError,
+} from "../api/openMeteo";
 import { getCached, putCached } from "../api/forecastCache";
-import { gridForBounds, stepForZoom } from "../utils/grid";
+import { getElevation, putElevation } from "../api/elevationCache";
+import { distKm, gridForBounds, stepForZoom } from "../utils/grid";
 import type { Bounds } from "../utils/grid";
 import type { HourlyForecast } from "../types";
 
@@ -32,6 +37,32 @@ const EMPTY: GridState = {
 };
 
 const RATE_LIMIT_COOLDOWN_MS = 60_000;
+// Keep arrows only on land or water within this band of any land cell. The
+// upstream filter means we don't even fetch a forecast for cells outside it.
+const SHORE_BAND_KM = 20;
+
+interface PointWithElev {
+  lat: number;
+  lon: number;
+  elevation: number;
+}
+
+function isNearShore(
+  p: PointWithElev,
+  land: PointWithElev[],
+  sea: PointWithElev[],
+): boolean {
+  const others = p.elevation > 0 ? sea : land;
+  if (others.length === 0) return false;
+  // Coarse latitude pre-filter so each lookup is O(k) for the few cells in
+  // the same row band, not O(n).
+  const latWindow = SHORE_BAND_KM / 111 + 0.05;
+  for (const o of others) {
+    if (Math.abs(o.lat - p.lat) > latWindow) continue;
+    if (distKm(p, o) <= SHORE_BAND_KM) return true;
+  }
+  return false;
+}
 
 export function useGridForecast(
   bounds: Bounds | null,
@@ -47,57 +78,141 @@ export function useGridForecast(
     if (debounceRef.current) window.clearTimeout(debounceRef.current);
 
     debounceRef.current = window.setTimeout(() => {
+      const reqId = ++reqIdRef.current;
       const step = stepForZoom(zoom);
       // Open-Meteo's free tier is 600 API calls/min and 10k/day — each
       // location counts as one call. 200 cells per viewport keeps a single
       // refresh well under the per-minute budget while letting the grid
-      // actually honour `step` at high zoom (where 40 points capped us at
-      // ~6×6 regardless of zoom level). Combined with the 30-min cache,
-      // a normal panning session stays comfortably below the daily quota.
+      // actually honour `step` at high zoom. Combined with the 30-min
+      // forecast cache and the (forever) elevation cache, a normal panning
+      // session stays comfortably below the daily quota.
       const points = gridForBounds(bounds, step, 200);
 
-      // Partition into cached vs missing.
-      const cached: GridCell[] = [];
-      const missing: { lat: number; lon: number }[] = [];
-      for (const p of points) {
-        const hit = getCached(p.lat, p.lon);
-        if (hit)
-          cached.push({
-            lat: p.lat,
-            lon: p.lon,
-            elevation: hit.elevation,
-            hourly: hit.hourly,
-          });
-        else missing.push(p);
-      }
-
-      // If we're still inside a rate-limit cooldown, render whatever we have
-      // cached and skip the network call entirely.
       const now = Date.now();
       const stillCooling =
         state.rateLimitedUntil != null && now < state.rateLimitedUntil;
 
-      if (missing.length === 0 || stillCooling) {
+      run().catch((e) => {
+        if (reqId !== reqIdRef.current) return;
         setState((s) => ({
           ...s,
-          cells: cached,
-          step,
-          baseTime: cached[0]?.hourly.time ?? s.baseTime,
           loading: false,
-          // Don't clobber rateLimitedUntil while it's still active.
-          rateLimitedUntil: stillCooling ? s.rateLimitedUntil : null,
-          error: stillCooling ? s.error : null,
+          error: String(e),
+          step,
         }));
-        return;
-      }
+      });
 
-      const reqId = ++reqIdRef.current;
-      setState((s) => ({ ...s, loading: true, error: null, step }));
+      async function run(): Promise<void> {
+        // 1. Resolve elevation for every grid point. Try the persistent
+        //    elevation cache first; fall back to the forecast cache (which
+        //    also stores elevation) before paying for an API call.
+        const elevByKey = new Map<string, number>();
+        const needElev: { lat: number; lon: number }[] = [];
+        for (const p of points) {
+          const k = `${p.lat}_${p.lon}`;
+          const cached = getElevation(p.lat, p.lon);
+          if (cached != null) {
+            elevByKey.set(k, cached);
+            continue;
+          }
+          const fc = getCached(p.lat, p.lon);
+          if (fc != null) {
+            elevByKey.set(k, fc.elevation);
+            putElevation(p.lat, p.lon, fc.elevation);
+            continue;
+          }
+          needElev.push(p);
+        }
 
-      fetchGridForecast(missing, 7)
-        .then((fresh) => {
+        if (needElev.length > 0 && !stillCooling) {
+          setState((s) => ({ ...s, loading: true, error: null, step }));
+          try {
+            const elevs = await fetchElevation(needElev);
+            if (reqId !== reqIdRef.current) return;
+            needElev.forEach((p, i) => {
+              const e = elevs[i] ?? 0;
+              elevByKey.set(`${p.lat}_${p.lon}`, e);
+              putElevation(p.lat, p.lon, e);
+            });
+          } catch (e) {
+            if (reqId !== reqIdRef.current) return;
+            if (e instanceof RateLimitError) {
+              setState((s) => ({
+                ...s,
+                cells: s.cells,
+                loading: false,
+                error:
+                  "Rate-limited by Open-Meteo. Pausing fetches for 60s — cached cells still shown.",
+                rateLimitedUntil: Date.now() + RATE_LIMIT_COOLDOWN_MS,
+                step,
+              }));
+              return;
+            }
+            // Non-rate-limit failure: skip the elevation filter for this
+            // refresh so the user still sees forecasts. Points without a
+            // resolved elevation get treated as "unknown" below.
+          }
+        }
+
+        // 2. Classify and pick the shore band. Unknown elevations (e.g.
+        //    elevation API failed) fall through as land=0/sea=0 — we treat
+        //    them as kept so we don't strand the user with an empty map.
+        const enriched: PointWithElev[] = points.map((p) => ({
+          lat: p.lat,
+          lon: p.lon,
+          elevation: elevByKey.get(`${p.lat}_${p.lon}`) ?? NaN,
+        }));
+        const known = enriched.filter((p) => isFinite(p.elevation));
+        const land = known.filter((p) => p.elevation > 0);
+        const sea = known.filter((p) => p.elevation <= 0);
+        const kept: PointWithElev[] = enriched.filter((p) => {
+          if (!isFinite(p.elevation)) return true;
+          return isNearShore(p, land, sea);
+        });
+
+        // 3. Resolve forecasts for kept points only.
+        const cached: GridCell[] = [];
+        const missing: PointWithElev[] = [];
+        for (const p of kept) {
+          const hit = getCached(p.lat, p.lon);
+          if (hit) {
+            cached.push({
+              lat: p.lat,
+              lon: p.lon,
+              elevation: hit.elevation,
+              hourly: hit.hourly,
+            });
+          } else {
+            missing.push(p);
+          }
+        }
+
+        if (reqId !== reqIdRef.current) return;
+
+        if (missing.length === 0 || stillCooling) {
+          setState((s) => ({
+            ...s,
+            cells: cached,
+            step,
+            baseTime: cached[0]?.hourly.time ?? s.baseTime,
+            loading: false,
+            rateLimitedUntil: stillCooling ? s.rateLimitedUntil : null,
+            error: stillCooling ? s.error : null,
+          }));
+          return;
+        }
+
+        setState((s) => ({ ...s, loading: true, error: null, step }));
+        try {
+          const fresh = await fetchGridForecast(
+            missing.map((m) => ({ lat: m.lat, lon: m.lon })),
+            7,
+          );
           if (reqId !== reqIdRef.current) return;
-          for (const c of fresh) putCached(c.lat, c.lon, c.hourly, c.elevation);
+          for (const c of fresh) {
+            putCached(c.lat, c.lon, c.hourly, c.elevation);
+            putElevation(c.lat, c.lon, c.elevation);
+          }
           const cells = [...cached, ...fresh];
           setState({
             cells,
@@ -107,14 +222,14 @@ export function useGridForecast(
             step,
             baseTime: cells[0]?.hourly.time ?? [],
           });
-        })
-        .catch((e) => {
+        } catch (e) {
           if (reqId !== reqIdRef.current) return;
           if (e instanceof RateLimitError) {
             setState({
               cells: cached,
               loading: false,
-              error: "Rate-limited by Open-Meteo. Pausing fetches for 60s — cached cells still shown.",
+              error:
+                "Rate-limited by Open-Meteo. Pausing fetches for 60s — cached cells still shown.",
               rateLimitedUntil: Date.now() + RATE_LIMIT_COOLDOWN_MS,
               step,
               baseTime: cached[0]?.hourly.time ?? [],
@@ -129,7 +244,8 @@ export function useGridForecast(
               baseTime: cached[0]?.hourly.time ?? [],
             });
           }
-        });
+        }
+      }
     }, 800);
 
     return () => {

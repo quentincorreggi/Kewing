@@ -77,48 +77,11 @@ function iconForCell(layer: LayerKind, cell: GridCell, hour: number): L.DivIcon 
   });
 }
 
-// Sea cells whose nearest land cell is farther than this are dropped — we
-// only ever ride within sight of shore, so deep-sea arrows are pure noise.
-const SHORE_RADIUS_KM = 12;
-
-function distKm(
-  a: { lat: number; lon: number },
-  b: { lat: number; lon: number },
-): number {
-  const R = 6371;
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const dLat = toRad(b.lat - a.lat);
-  const dLon = toRad(b.lon - a.lon);
-  const lat1 = toRad(a.lat);
-  const lat2 = toRad(b.lat);
-  const x =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
-  return 2 * R * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
-}
-
 export default function LayerOverlay({ cells, hourIndex, layer }: Props) {
-  // For wind, restrict to land + near-shore sea points. Temp / sun are useful
-  // anywhere so we don't filter them.
-  const visibleCells = useMemo(() => {
-    if (layer !== "wind") return cells;
-    const land = cells.filter((c) => c.elevation > 0);
-    if (land.length === 0) return cells;
-    // Coarse latitude pre-filter to keep this O(n·k) instead of O(n²) for
-    // large viewports.
-    const latWindowDeg = SHORE_RADIUS_KM / 111 + 0.05;
-    return cells.filter((c) => {
-      if (c.elevation > 0) return true;
-      for (const l of land) {
-        if (Math.abs(l.lat - c.lat) > latWindowDeg) continue;
-        if (distKm(c, l) <= SHORE_RADIUS_KM) return true;
-      }
-      return false;
-    });
-  }, [cells, layer]);
-
+  // Cells are pre-filtered upstream (useGridForecast) to a 20 km shore band,
+  // so the overlay just renders whatever it gets.
   const markers = useMemo(() => {
-    return visibleCells
+    return cells
       .map((cell) => {
         const icon = iconForCell(layer, cell, hourIndex);
         if (!icon) return null;
@@ -133,7 +96,7 @@ export default function LayerOverlay({ cells, hourIndex, layer }: Props) {
         );
       })
       .filter(Boolean);
-  }, [visibleCells, hourIndex, layer]);
+  }, [cells, hourIndex, layer]);
 
   return <>{markers}</>;
 }
