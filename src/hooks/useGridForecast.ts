@@ -37,18 +37,22 @@ const EMPTY: GridState = {
 };
 
 const RATE_LIMIT_COOLDOWN_MS = 60_000;
-// Base shore band — the grid step has to be roughly ≤ this for the band
-// to actually catch a land/sea pair between adjacent cells.
-const SHORE_BAND_KM_BASE = 20;
-// At low zoom adjacent cells are tens of km apart, so a 20 km band can
-// only bridge the immediately neighbouring cell — anything two steps
-// inland (or out at sea) gets dropped and the map ends up nearly empty.
-// Scaling at ~3× the step keeps roughly a 3-cell-deep coastal strip
-// regardless of zoom, which matches what "near the shore" looks like
-// visually.
-function shoreBandForStep(stepDeg: number): number {
+// Asymmetric shore band: 20 km on the land side, 5 km offshore.
+const LAND_BAND_KM_BASE = 20;
+const SEA_BAND_KM_BASE = 5;
+
+// At low zoom adjacent cells can be tens of km apart and a strict
+// 5/20 km band would never catch a land/sea pair between them, so the
+// filter would drop everything. We relax to 1.5× the step at zoom-out
+// just enough to keep the immediate-neighbour ring visible. At high
+// zoom the floors take over and the user gets the exact 20 km / 5 km
+// strip they asked for.
+function bandsForStep(stepDeg: number): { landKm: number; seaKm: number } {
   const stepKm = stepDeg * 111;
-  return Math.max(SHORE_BAND_KM_BASE, stepKm * 3);
+  return {
+    landKm: Math.max(LAND_BAND_KM_BASE, stepKm * 1.5),
+    seaKm: Math.max(SEA_BAND_KM_BASE, stepKm * 1.5),
+  };
 }
 
 interface PointWithElev {
@@ -57,22 +61,30 @@ interface PointWithElev {
   elevation: number;
 }
 
-function isSeaNearShore(
+function isInShoreBand(
   p: PointWithElev,
   land: PointWithElev[],
-  bandKm: number,
+  sea: PointWithElev[],
+  landBandKm: number,
+  seaBandKm: number,
 ): boolean {
-  // Land cells are dropped — there's no point showing wind data over
-  // ground we won't ride on. Unknown elevations (elevation API failed
-  // or hasn't run yet) fall through to "keep" so the map isn't empty
-  // during the first render.
   if (!isFinite(p.elevation)) return true;
-  if (p.elevation > 0) return false;
+  if (p.elevation > 0) {
+    // Land cell — keep only if there's water within `landBandKm`.
+    if (sea.length === 0) return false;
+    const latWindow = landBandKm / 111 + 0.05;
+    for (const s of sea) {
+      if (Math.abs(s.lat - p.lat) > latWindow) continue;
+      if (distKm(p, s) <= landBandKm) return true;
+    }
+    return false;
+  }
+  // Sea cell — keep only if there's land within `seaBandKm`.
   if (land.length === 0) return false;
-  const latWindow = bandKm / 111 + 0.05;
+  const latWindow = seaBandKm / 111 + 0.05;
   for (const l of land) {
     if (Math.abs(l.lat - p.lat) > latWindow) continue;
-    if (distKm(p, l) <= bandKm) return true;
+    if (distKm(p, l) <= seaBandKm) return true;
   }
   return false;
 }
@@ -174,16 +186,17 @@ export function useGridForecast(
         );
         if (reqId !== reqIdRef.current) return;
 
-        // 2. Build the kept set. We drop every land cell outright (no
-        //    point forecasting wind where we can't ride) and keep only
-        //    sea cells whose nearest land cell is within the shore band.
-        const bandKm = shoreBandForStep(coarseStep);
+        // 2. Build the kept set. Asymmetric shore band: keep land cells
+        //    within 20 km of any sea cell, and sea cells within 5 km of
+        //    any land cell. Anything beyond either band is dropped.
+        const { landKm, seaKm } = bandsForStep(coarseStep);
         const land: PointWithElev[] = [];
+        const sea: PointWithElev[] = [];
         for (const p of points) {
           const e = elevByKey.get(`${p.lat}_${p.lon}`);
-          if (e != null && isFinite(e) && e > 0) {
-            land.push({ lat: p.lat, lon: p.lon, elevation: e });
-          }
+          if (e == null || !isFinite(e)) continue;
+          if (e > 0) land.push({ lat: p.lat, lon: p.lon, elevation: e });
+          else sea.push({ lat: p.lat, lon: p.lon, elevation: e });
         }
         const enriched: PointWithElev[] = points.map((p) => ({
           lat: p.lat,
@@ -191,7 +204,7 @@ export function useGridForecast(
           elevation: elevByKey.get(`${p.lat}_${p.lon}`) ?? NaN,
         }));
         const kept: PointWithElev[] = enriched.filter((p) =>
-          isSeaNearShore(p, land, bandKm),
+          isInShoreBand(p, land, sea, landKm, seaKm),
         );
 
         const displayStep = coarseStep;
