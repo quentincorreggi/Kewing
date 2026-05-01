@@ -55,17 +55,22 @@ export function gridForBounds(
 // native resolution over Western Europe — Open-Meteo's `best_match` model
 // auto-selects AROME HD short-range there, so the arrows actually track
 // terrain effects (capes, mountain venturi, sea breezes).
+//
+// Steps were tightened across the mid-zoom range so the on-screen grid
+// stays dense enough to read terrain effects; the actual cell count is
+// still capped by `maxPoints` in `gridForBounds`, which keeps wide-area
+// viewports from blowing the API budget.
 export function stepForZoom(zoom: number): number {
   if (zoom >= 14) return 0.013; // AROME HD native (~1.5 km)
-  if (zoom >= 13) return 0.02;
-  if (zoom >= 12) return 0.03;
-  if (zoom >= 11) return 0.05;
-  if (zoom >= 10) return 0.08;
-  if (zoom >= 9) return 0.12;
-  if (zoom >= 8) return 0.2;
-  if (zoom >= 7) return 0.35;
-  if (zoom >= 6) return 0.6;
-  if (zoom >= 5) return 1.0;
-  if (zoom >= 4) return 2.0;
-  return 4.0;
+  if (zoom >= 13) return 0.015;
+  if (zoom >= 12) return 0.022;
+  if (zoom >= 11) return 0.035; // ~3.9 km — fits sea-breeze scales
+  if (zoom >= 10) return 0.05;
+  if (zoom >= 9) return 0.08;
+  if (zoom >= 8) return 0.13;
+  if (zoom >= 7) return 0.22;
+  if (zoom >= 6) return 0.4;
+  if (zoom >= 5) return 0.7;
+  if (zoom >= 4) return 1.5;
+  return 3.0;
 }

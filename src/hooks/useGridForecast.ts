@@ -48,9 +48,13 @@ export function useGridForecast(
 
     debounceRef.current = window.setTimeout(() => {
       const step = stepForZoom(zoom);
-      // Open-Meteo's free tier bills per location; 40 keeps a viewport
-      // refresh well under a single 600/min slot, even on a fresh session.
-      const points = gridForBounds(bounds, step, 40);
+      // Open-Meteo's free tier is 600 API calls/min and 10k/day — each
+      // location counts as one call. 200 cells per viewport keeps a single
+      // refresh well under the per-minute budget while letting the grid
+      // actually honour `step` at high zoom (where 40 points capped us at
+      // ~6×6 regardless of zoom level). Combined with the 30-min cache,
+      // a normal panning session stays comfortably below the daily quota.
+      const points = gridForBounds(bounds, step, 200);
 
       // Partition into cached vs missing.
       const cached: GridCell[] = [];
