@@ -16,6 +16,10 @@ import type { LiveStation } from "./api/pioupiou";
 import type { LayerKind, Spot } from "./types";
 
 const HOURS = 24 * 7;
+// Wingfoil-friendly daylight window. Hours outside this range get hidden from
+// the timeline and the spot table — there's no point planning a 3am session.
+const RIDABLE_START_HOUR = 8;
+const RIDABLE_END_HOUR = 20; // exclusive
 
 function generateLocalTimeAxis(hours: number): string[] {
   const now = new Date();
@@ -23,6 +27,15 @@ function generateLocalTimeAxis(hours: number): string[] {
   const out: string[] = [];
   for (let i = 0; i < hours; i++) {
     out.push(new Date(now.getTime() + i * 3_600_000).toISOString());
+  }
+  return out;
+}
+
+function ridableRawIndices(times: string[]): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < times.length; i++) {
+    const h = new Date(times[i]).getHours();
+    if (h >= RIDABLE_START_HOUR && h < RIDABLE_END_HOUR) out.push(i);
   }
   return out;
 }
@@ -39,6 +52,7 @@ export default function App() {
   const [followUser, setFollowUser] = useState(true);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [timeAxis] = useState<string[]>(() => generateLocalTimeAxis(HOURS));
+  const ridableIdx = useMemo(() => ridableRawIndices(timeAxis), [timeAxis]);
   const [showLive, setShowLive] = useState(true);
   const [pinMode, setPinMode] = useState(false);
   const [pendingSpot, setPendingSpot] = useState<PendingSpot | null>(null);
@@ -222,9 +236,20 @@ export default function App() {
       </main>
 
       <footer className="kw-bottom">
+        <Timeline
+          times={timeAxis}
+          ridableIdx={ridableIdx}
+          hourIndex={hourIndex}
+          spots={tableSpots}
+          forecasts={spotsForecast.byId}
+          onChange={setHourIndex}
+          onPickSpot={handlePickSpot}
+        />
         <SpotForecastTable
           spots={tableSpots}
           forecasts={spotsForecast.byId}
+          times={timeAxis}
+          ridableIdx={ridableIdx}
           hourIndex={hourIndex}
           loading={spotsForecast.loading}
           error={spotsForecast.error}
@@ -232,14 +257,6 @@ export default function App() {
           onToggleFavorite={user.toggleFavorite}
           isFavorite={user.isFavorite}
           onJumpToHour={setHourIndex}
-        />
-        <Timeline
-          times={timeAxis}
-          hourIndex={hourIndex}
-          spots={tableSpots}
-          forecasts={spotsForecast.byId}
-          onChange={setHourIndex}
-          onPickSpot={handlePickSpot}
         />
       </footer>
 

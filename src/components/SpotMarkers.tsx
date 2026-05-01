@@ -47,6 +47,9 @@ export default function SpotMarkers({ spots, favoriteIds, onSelect }: Props) {
           icon={iconsById.get(spot.id)!}
           eventHandlers={{ click: () => onSelect(spot) }}
           title={spot.name}
+          // Without this Leaflet also fires the map-level click handler,
+          // which would overwrite the spot selection with a generic pin.
+          bubblingMouseEvents={false}
         />
       ))}
     </>

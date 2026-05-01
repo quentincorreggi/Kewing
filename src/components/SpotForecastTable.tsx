@@ -1,16 +1,16 @@
 import { useMemo } from "react";
 import type { HourlyForecast, Spot } from "../types";
 import { spotScore } from "../utils/spotScore";
-import { windColor, windDirectionToCardinal } from "../utils/wind";
+import { windColor, windFlowAngle } from "../utils/wind";
 
 interface Props {
   spots: Spot[];
   forecasts: Map<string, HourlyForecast>;
+  /** Local ISO timestamps, one per raw forecast hour (parallel to forecast arrays). */
+  times: string[];
+  /** Raw indices of the ridable daylight hours in `times`. */
+  ridableIdx: number[];
   hourIndex: number;
-  /** Width in hours of each column. */
-  windowHours?: number;
-  /** Number of columns to show. */
-  columns?: number;
   loading: boolean;
   error: string | null;
   onPickSpot: (spot: Spot) => void;
@@ -19,10 +19,14 @@ interface Props {
   onJumpToHour: (i: number) => void;
 }
 
+// Each table column covers two consecutive ridable hours so the column grid
+// lines up with the timeline slider above.
+const HOURS_PER_COL = 2;
+
 interface Cell {
-  startHour: number;
-  endHour: number;
+  rawIndices: number[];
   avgWind: number;
+  avgGust: number;
   avgDir: number;
   score: number;
   isCurrent: boolean;
@@ -31,7 +35,6 @@ interface Cell {
 interface Row {
   spot: Spot;
   cells: Cell[];
-  bestScore: number;
 }
 
 function meanDirection(degs: number[]): number {
@@ -50,21 +53,24 @@ function meanDirection(degs: number[]): number {
   return (ang + 360) % 360;
 }
 
-function formatHourTick(iso: string | undefined): string {
-  if (!iso) return "—";
+function formatColHeader(iso: string | undefined): {
+  day: string;
+  hour: string;
+} {
+  if (!iso) return { day: "", hour: "—" };
   const d = new Date(iso);
-  return d.toLocaleString(undefined, {
-    weekday: "short",
-    hour: "2-digit",
-  });
+  return {
+    day: d.toLocaleDateString(undefined, { weekday: "short" }),
+    hour: d.toLocaleTimeString(undefined, { hour: "2-digit" }),
+  };
 }
 
 export default function SpotForecastTable({
   spots,
   forecasts,
+  times,
+  ridableIdx,
   hourIndex,
-  windowHours = 5,
-  columns = 12,
   loading,
   error,
   onPickSpot,
@@ -72,70 +78,84 @@ export default function SpotForecastTable({
   isFavorite,
   onJumpToHour,
 }: Props) {
+  const colSlots = useMemo<number[][]>(() => {
+    const out: number[][] = [];
+    for (let i = 0; i < ridableIdx.length; i += HOURS_PER_COL) {
+      out.push(ridableIdx.slice(i, i + HOURS_PER_COL));
+    }
+    return out;
+  }, [ridableIdx]);
+
   const rows = useMemo<Row[]>(() => {
     return spots.map((spot) => {
       const f = forecasts.get(spot.id);
-      const cells: Cell[] = [];
-      let bestScore = 0;
-      for (let c = 0; c < columns; c++) {
-        const startHour = c * windowHours;
-        const endHour = startHour + windowHours;
+      const cells: Cell[] = colSlots.map((rawIndices) => {
         if (!f) {
-          cells.push({
-            startHour,
-            endHour,
+          return {
+            rawIndices,
             avgWind: NaN,
+            avgGust: NaN,
             avgDir: NaN,
             score: 0,
-            isCurrent: hourIndex >= startHour && hourIndex < endHour,
-          });
-          continue;
+            isCurrent: rawIndices.includes(hourIndex),
+          };
         }
         const speeds: number[] = [];
+        const gusts: number[] = [];
         const dirs: number[] = [];
-        for (let i = startHour; i < endHour && i < f.windSpeed10m.length; i++) {
-          const s = f.windSpeed10m[i];
-          if (isFinite(s)) speeds.push(s);
+        for (const i of rawIndices) {
+          if (i >= f.windSpeed10m.length) continue;
+          if (isFinite(f.windSpeed10m[i])) speeds.push(f.windSpeed10m[i]);
+          if (isFinite(f.windGusts10m?.[i])) gusts.push(f.windGusts10m[i]);
           dirs.push(f.windDirection10m[i]);
         }
         const avgWind = speeds.length
           ? speeds.reduce((a, b) => a + b, 0) / speeds.length
           : NaN;
+        const avgGust = gusts.length
+          ? gusts.reduce((a, b) => a + b, 0) / gusts.length
+          : NaN;
         const avgDir = meanDirection(dirs);
         const score = isFinite(avgWind) ? spotScore(spot, avgWind, avgDir) : 0;
-        if (score > bestScore) bestScore = score;
-        cells.push({
-          startHour,
-          endHour,
+        return {
+          rawIndices,
           avgWind,
+          avgGust,
           avgDir,
           score,
-          isCurrent: hourIndex >= startHour && hourIndex < endHour,
-        });
-      }
-      return { spot, cells, bestScore };
+          isCurrent: rawIndices.includes(hourIndex),
+        };
+      });
+      return { spot, cells };
     });
-  }, [spots, forecasts, hourIndex, columns, windowHours]);
+  }, [spots, forecasts, hourIndex, colSlots]);
 
-  // Per-column best spot id (used to highlight the leader for each window).
   const bestPerCol = useMemo<(string | null)[]>(() => {
-    const out: (string | null)[] = [];
-    for (let c = 0; c < columns; c++) {
+    return colSlots.map((_, c) => {
       let best: { id: string; score: number } | null = null;
       for (const r of rows) {
         const s = r.cells[c]?.score ?? 0;
         if (s > 0 && (!best || s > best.score)) best = { id: r.spot.id, score: s };
       }
-      out.push(best?.id ?? null);
-    }
-    return out;
-  }, [rows, columns]);
+      return best?.id ?? null;
+    });
+  }, [rows, colSlots]);
 
-  // Header labels: pick the iso time at column start from the first forecast.
-  const sample = useMemo<HourlyForecast | undefined>(() => {
-    for (const f of forecasts.values()) return f;
-    return undefined;
-  }, [forecasts]);
+  const dayBoundaries = useMemo<Set<number>>(() => {
+    const set = new Set<number>();
+    let lastKey = "";
+    colSlots.forEach((slot, c) => {
+      const iso = times[slot[0]];
+      if (!iso) return;
+      const d = new Date(iso);
+      const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+      if (key !== lastKey) {
+        lastKey = key;
+        if (c > 0) set.add(c);
+      }
+    });
+    return set;
+  }, [colSlots, times]);
 
   if (spots.length === 0) {
     return (
@@ -150,7 +170,7 @@ export default function SpotForecastTable({
       <div className="kw-spots-table-head">
         <strong>Spots forecast</strong>
         <span className="kw-muted">
-          avg wind every {windowHours}h · click a cell to jump
+          2h slots · 8AM–8PM · click a cell to jump
         </span>
         {loading && <span className="kw-muted">· loading…</span>}
         {error && <span className="kw-error-inline">· {error}</span>}
@@ -160,11 +180,21 @@ export default function SpotForecastTable({
           <thead>
             <tr>
               <th className="kw-spots-th-spot">Spot</th>
-              {Array.from({ length: columns }).map((_, c) => (
-                <th key={c}>
-                  {formatHourTick(sample?.time[c * windowHours])}
-                </th>
-              ))}
+              {colSlots.map((slot, c) => {
+                const { day, hour } = formatColHeader(times[slot[0]]);
+                const isDayStart = c === 0 || dayBoundaries.has(c);
+                return (
+                  <th
+                    key={c}
+                    className={isDayStart ? "is-day-start" : ""}
+                  >
+                    <span className="kw-col-day">
+                      {isDayStart ? day : " "}
+                    </span>
+                    <span className="kw-col-hour">{hour}</span>
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody>
@@ -196,35 +226,66 @@ export default function SpotForecastTable({
                 </th>
                 {row.cells.map((cell, ci) => {
                   const isLeader = bestPerCol[ci] === row.spot.id && cell.score > 0;
+                  const isDayStart = ci === 0 || dayBoundaries.has(ci);
+                  const cls = [
+                    "kw-spots-cell",
+                    cell.isCurrent ? "is-current" : "",
+                    isLeader ? "is-leader" : "",
+                    isDayStart ? "is-day-start" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ");
                   return (
                     <td
                       key={ci}
-                      className={[
-                        "kw-spots-cell",
-                        cell.isCurrent ? "is-current" : "",
-                        isLeader ? "is-leader" : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" ")}
-                      onClick={() => onJumpToHour(cell.startHour)}
+                      className={cls}
+                      onClick={() => onJumpToHour(cell.rawIndices[0])}
                     >
                       {isFinite(cell.avgWind) ? (
-                        <>
+                        <div className="kw-spots-cell-content">
                           <span
-                            className="kw-pill"
+                            className="kw-spots-arrow"
                             style={{
                               background: windColor(cell.avgWind),
-                              opacity: 0.6 + 0.4 * cell.score,
+                              transform: isFinite(cell.avgDir)
+                                ? `rotate(${windFlowAngle(cell.avgDir)}deg)`
+                                : undefined,
+                              opacity: 0.55 + 0.45 * cell.score,
                             }}
+                            title={`${Math.round(cell.avgWind)} kn${
+                              isFinite(cell.avgGust)
+                                ? ` · gust ${Math.round(cell.avgGust)} kn`
+                                : ""
+                            }`}
                           >
-                            {Math.round(cell.avgWind)}
+                            <svg
+                              viewBox="0 0 16 24"
+                              width="14"
+                              height="20"
+                              aria-hidden
+                            >
+                              <path
+                                d="M8 1 L2 12 L6 12 L6 23 L10 23 L10 12 L14 12 Z"
+                                fill="#fff"
+                                stroke="rgba(0,0,0,0.4)"
+                                strokeWidth="0.7"
+                              />
+                            </svg>
                           </span>
-                          <span className="kw-spots-dir">
-                            {isFinite(cell.avgDir)
-                              ? windDirectionToCardinal(cell.avgDir)
-                              : ""}
+                          <span className="kw-spots-speeds">
+                            <span className="kw-spots-avg">
+                              {Math.round(cell.avgWind)}
+                            </span>
+                            {isFinite(cell.avgGust) && (
+                              <>
+                                <span className="kw-spots-sep">·</span>
+                                <span className="kw-spots-gust">
+                                  {Math.round(cell.avgGust)}
+                                </span>
+                              </>
+                            )}
                           </span>
-                        </>
+                        </div>
                       ) : (
                         <span className="kw-muted">—</span>
                       )}

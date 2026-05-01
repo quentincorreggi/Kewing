@@ -1,6 +1,7 @@
 import type { HourlyForecast } from "../types";
 
 const BASE = "https://api.open-meteo.com/v1/forecast";
+const ELEVATION_BASE = "https://api.open-meteo.com/v1/elevation";
 
 // Detail panel needs everything (per-point click).
 const DETAIL_VARS = [
@@ -14,11 +15,12 @@ const DETAIL_VARS = [
   "precipitation",
 ].join(",");
 
-// Grid only needs what overlays render. Drops gusts / apparent / precip
-// to cut payload ~40% and stay friendlier with rate limits.
+// Grid needs what overlays render, plus gusts so each arrow can show
+// avg/gust knots. Apparent temp / precip stay out to keep payloads small.
 const GRID_VARS = [
   "temperature_2m",
   "wind_speed_10m",
+  "wind_gusts_10m",
   "wind_direction_10m",
   "cloud_cover",
   "uv_index",
@@ -39,6 +41,7 @@ interface RawHourly {
 interface RawResponseSingle {
   latitude: number;
   longitude: number;
+  elevation?: number;
   hourly: RawHourly;
 }
 
@@ -97,6 +100,33 @@ async function getJson(url: string): Promise<RawResponse> {
   return (await res.json()) as RawResponse;
 }
 
+/**
+ * Batched elevation lookup. Used to classify grid points (land vs water)
+ * before deciding which ones are worth fetching a forecast for. Elevation
+ * data is static, so the result is meant to live in a long-lived cache.
+ */
+export async function fetchElevation(
+  points: { lat: number; lon: number }[],
+): Promise<number[]> {
+  if (points.length === 0) return [];
+  const CHUNK = 100;
+  const out: number[] = [];
+  for (let i = 0; i < points.length; i += CHUNK) {
+    const chunk = points.slice(i, i + CHUNK);
+    const params = new URLSearchParams({
+      latitude: chunk.map((p) => p.lat.toFixed(4)).join(","),
+      longitude: chunk.map((p) => p.lon.toFixed(4)).join(","),
+    });
+    const res = await fetch(`${ELEVATION_BASE}?${params.toString()}`);
+    if (res.status === 429) throw new RateLimitError();
+    if (!res.ok) throw new Error(`Open-Meteo elevation error ${res.status}`);
+    const data = (await res.json()) as { elevation: number | number[] };
+    if (Array.isArray(data.elevation)) out.push(...data.elevation);
+    else out.push(data.elevation);
+  }
+  return out;
+}
+
 export async function fetchForecast(
   lat: number,
   lon: number,
@@ -110,6 +140,8 @@ export async function fetchForecast(
 export interface GridFetchResult {
   lat: number; // requested coord, stable for caching
   lon: number;
+  /** Model elevation in meters; <= 0 means the grid point is over water. */
+  elevation: number;
   hourly: HourlyForecast;
 }
 
@@ -141,6 +173,7 @@ export async function fetchGridForecast(
       return arr.map((entry, i) => ({
         lat: chunk[i]?.lat ?? entry.latitude,
         lon: chunk[i]?.lon ?? entry.longitude,
+        elevation: entry.elevation ?? 0,
         hourly: toForecast(entry.hourly),
       }));
     }),
