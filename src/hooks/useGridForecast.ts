@@ -6,12 +6,7 @@ import {
 } from "../api/openMeteo";
 import { getCached, putCached } from "../api/forecastCache";
 import { getElevation, putElevation } from "../api/elevationCache";
-import {
-  distKm,
-  gridForBounds,
-  refineCell,
-  stepForZoom,
-} from "../utils/grid";
+import { distKm, gridForBounds, stepForZoom } from "../utils/grid";
 import type { Bounds } from "../utils/grid";
 import type { HourlyForecast } from "../types";
 
@@ -62,20 +57,22 @@ interface PointWithElev {
   elevation: number;
 }
 
-function isNearShore(
+function isSeaNearShore(
   p: PointWithElev,
   land: PointWithElev[],
-  sea: PointWithElev[],
   bandKm: number,
 ): boolean {
-  const others = p.elevation > 0 ? sea : land;
-  if (others.length === 0) return false;
-  // Coarse latitude pre-filter so each lookup is O(k) for the few cells in
-  // the same row band, not O(n).
+  // Land cells are dropped — there's no point showing wind data over
+  // ground we won't ride on. Unknown elevations (elevation API failed
+  // or hasn't run yet) fall through to "keep" so the map isn't empty
+  // during the first render.
+  if (!isFinite(p.elevation)) return true;
+  if (p.elevation > 0) return false;
+  if (land.length === 0) return false;
   const latWindow = bandKm / 111 + 0.05;
-  for (const o of others) {
-    if (Math.abs(o.lat - p.lat) > latWindow) continue;
-    if (distKm(p, o) <= bandKm) return true;
+  for (const l of land) {
+    if (Math.abs(l.lat - p.lat) > latWindow) continue;
+    if (distKm(p, l) <= bandKm) return true;
   }
   return false;
 }
@@ -163,115 +160,41 @@ export function useGridForecast(
         }
       }
 
-      function classify(
-        sample: { lat: number; lon: number }[],
-        elevByKey: Map<string, number>,
-      ): { land: PointWithElev[]; sea: PointWithElev[] } {
-        const land: PointWithElev[] = [];
-        const sea: PointWithElev[] = [];
-        for (const p of sample) {
-          const e = elevByKey.get(`${p.lat}_${p.lon}`);
-          if (e == null || !isFinite(e)) continue;
-          if (e > 0) land.push({ lat: p.lat, lon: p.lon, elevation: e });
-          else sea.push({ lat: p.lat, lon: p.lon, elevation: e });
-        }
-        return { land, sea };
-      }
-
       async function run(): Promise<void> {
-        // 1. Resolve coarse elevation for every viewport grid point.
+        // 1. Resolve elevation for every viewport grid point. This is the
+        //    only API call besides the forecast — once an area's
+        //    elevations are cached (forever), zooming and panning over it
+        //    only pays for the (much smaller) sea-only forecast set.
         const elevByKey = new Map<string, number>();
         setState((s) => ({ ...s, loading: true, error: null, step: coarseStep }));
-        const { rateLimited: coarseRL } = await resolveElevation(
+        const { rateLimited: elevRateLimited } = await resolveElevation(
           points,
           elevByKey,
           stillCooling,
         );
         if (reqId !== reqIdRef.current) return;
-        let elevRateLimited = coarseRL;
 
-        // 2. Classify the coarse pass and pick the shore band. Unknown
-        //    elevations (e.g. elevation API failed) fall through as
-        //    land=0/sea=0 — we treat them as kept so we don't strand the
-        //    user with an empty map.
+        // 2. Build the kept set. We drop every land cell outright (no
+        //    point forecasting wind where we can't ride) and keep only
+        //    sea cells whose nearest land cell is within the shore band.
         const bandKm = shoreBandForStep(coarseStep);
-        const { land: coarseLand, sea: coarseSea } = classify(points, elevByKey);
-        // The filter needs both classes to be meaningful — otherwise
-        // isNearShore drops every cell because there's nothing of the
-        // opposite class to bridge to. This happens over a homogeneous
-        // viewport, or when most cells haven't had their elevation
-        // fetched yet (e.g. fresh viewport during a rate-limit cooldown).
-        const haveBothClasses = coarseLand.length > 0 && coarseSea.length > 0;
+        const land: PointWithElev[] = [];
+        for (const p of points) {
+          const e = elevByKey.get(`${p.lat}_${p.lon}`);
+          if (e != null && isFinite(e) && e > 0) {
+            land.push({ lat: p.lat, lon: p.lon, elevation: e });
+          }
+        }
         const enriched: PointWithElev[] = points.map((p) => ({
           lat: p.lat,
           lon: p.lon,
           elevation: elevByKey.get(`${p.lat}_${p.lon}`) ?? NaN,
         }));
-        const keptCoarse: PointWithElev[] = haveBothClasses
-          ? enriched.filter((p) => {
-              if (!isFinite(p.elevation)) return true;
-              return isNearShore(p, coarseLand, coarseSea, bandKm);
-            })
-          : enriched;
+        const kept: PointWithElev[] = enriched.filter((p) =>
+          isSeaNearShore(p, land, bandKm),
+        );
 
-        // 3. Adaptive refinement — replace each kept coarse cell with up
-        //    to 4 sub-cells one master step finer. Cells outside the
-        //    shore band stay at coarse resolution (and are dropped); the
-        //    cells we actually display are concentrated along the coast.
-        const refinedMap = new Map<string, PointWithElev>();
-        for (const p of keptCoarse) {
-          for (const sub of refineCell({ lat: p.lat, lon: p.lon }, coarseStep)) {
-            const k = `${sub.lat}_${sub.lon}`;
-            if (refinedMap.has(k)) continue;
-            refinedMap.set(k, {
-              lat: sub.lat,
-              lon: sub.lon,
-              // Inherit the coarse cell's elevation when this sub-cell is
-              // the same point; otherwise leave it unknown for the next
-              // resolution pass.
-              elevation:
-                sub.lat === p.lat && sub.lon === p.lon ? p.elevation : NaN,
-            });
-          }
-        }
-        let refined = [...refinedMap.values()];
-
-        if (refined.length > 0) {
-          const { rateLimited: fineRL } = await resolveElevation(
-            refined.map((p) => ({ lat: p.lat, lon: p.lon })),
-            elevByKey,
-            stillCooling || elevRateLimited,
-          );
-          if (reqId !== reqIdRef.current) return;
-          elevRateLimited = elevRateLimited || fineRL;
-          // Re-attach freshly-resolved elevations.
-          refined = refined.map((p) => ({
-            ...p,
-            elevation: elevByKey.get(`${p.lat}_${p.lon}`) ?? p.elevation,
-          }));
-        }
-
-        // 4. Re-filter the refined set against a combined classification
-        //    pool (coarse + fine), so a fine cell can find an opposite-
-        //    class neighbour even if its 4 fine siblings are all the same
-        //    class.
-        const refinedClassified = classify(refined, elevByKey);
-        const finalLand = [...coarseLand, ...refinedClassified.land];
-        const finalSea = [...coarseSea, ...refinedClassified.sea];
-        const finalHaveBoth = finalLand.length > 0 && finalSea.length > 0;
-        const kept: PointWithElev[] = finalHaveBoth
-          ? refined.filter((p) => {
-              if (!isFinite(p.elevation)) return true;
-              return isNearShore(p, finalLand, finalSea, bandKm);
-            })
-          : refined;
-
-        // refineCell returns just the original cell when coarseStep is
-        // already at MASTER_STEP_DEG, so report the actual on-screen step.
-        const refined4 = keptCoarse.length > 0
-          ? refineCell(keptCoarse[0], coarseStep).length === 4
-          : false;
-        const displayStep = refined4 ? coarseStep / 2 : coarseStep;
+        const displayStep = coarseStep;
 
         // 3. Resolve forecasts for kept points only.
         const cached: GridCell[] = [];
