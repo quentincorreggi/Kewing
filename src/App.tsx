@@ -6,10 +6,12 @@ import DetailPanel from "./components/DetailPanel";
 import type { Selection } from "./components/DetailPanel";
 import AddSpotModal from "./components/AddSpotModal";
 import SpotForecastTable from "./components/SpotForecastTable";
+import SyncModal from "./components/SyncModal";
 import { useGeolocation } from "./hooks/useGeolocation";
 import { useLiveStations, isStationFresh } from "./hooks/useLiveStations";
 import { useUserSpots } from "./hooks/useUserSpots";
 import { useSpotsForecast } from "./hooks/useSpotsForecast";
+import { useSync } from "./hooks/useSync";
 import type { LiveStation } from "./api/pioupiou";
 import type { LayerKind, Spot } from "./types";
 
@@ -40,10 +42,21 @@ export default function App() {
   const [showLive, setShowLive] = useState(true);
   const [pinMode, setPinMode] = useState(false);
   const [pendingSpot, setPendingSpot] = useState<PendingSpot | null>(null);
+  const [syncOpen, setSyncOpen] = useState(false);
 
   const geo = useGeolocation(true);
   const live = useLiveStations(true);
   const user = useUserSpots();
+
+  const syncState = useMemo(
+    () => ({
+      customSpots: user.customSpots,
+      favoriteIds: [...user.favoriteIds],
+    }),
+    [user.customSpots, user.favoriteIds],
+  );
+
+  const sync = useSync({ state: syncState, replaceAll: user.replaceAll });
 
   // Show forecasts in the table for spots the user actually cares about:
   // their own pins plus anything they've favorited.
@@ -156,6 +169,19 @@ export default function App() {
           📌 {pinMode ? "Click map…" : "Add spot"}
         </button>
         <button
+          className={`kw-toggle ${sync.code ? "active" : ""} kw-sync-btn kw-sync-status-${sync.status}`}
+          onClick={() => setSyncOpen(true)}
+          title={
+            sync.enabled
+              ? sync.code
+                ? `Synced via ${sync.code}`
+                : "Set up cross-device sync"
+              : "Sync not configured"
+          }
+        >
+          🔄 {sync.code ? "Synced" : "Sync"}
+        </button>
+        <button
           className={`kw-locate ${followUser ? "active" : ""}`}
           onClick={handleLocateClick}
           title={geo.error ?? "Center on my location"}
@@ -216,6 +242,8 @@ export default function App() {
           onPickSpot={handlePickSpot}
         />
       </footer>
+
+      {syncOpen && <SyncModal sync={sync} onClose={() => setSyncOpen(false)} />}
 
       {pendingSpot && (
         <AddSpotModal

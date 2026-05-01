@@ -62,6 +62,8 @@ export interface UserSpotsState {
   addCustom: (spot: Omit<Spot, "id" | "custom">) => Spot;
   updateCustom: (id: string, patch: Partial<Spot>) => void;
   removeCustom: (id: string) => void;
+  /** Atomically replace all user-owned state (used by sync). */
+  replaceAll: (next: { customSpots: Spot[]; favoriteIds: string[] }) => void;
 }
 
 export function useUserSpots(): UserSpotsState {
@@ -121,6 +123,14 @@ export function useUserSpots(): UserSpotsState {
     });
   }, []);
 
+  const replaceAll = useCallback(
+    (next: { customSpots: Spot[]; favoriteIds: string[] }) => {
+      setCustomSpots(next.customSpots.map((s) => ({ ...s, custom: true })));
+      setFavoriteIds(new Set(next.favoriteIds));
+    },
+    [],
+  );
+
   return {
     allSpots,
     customSpots,
@@ -131,5 +141,6 @@ export function useUserSpots(): UserSpotsState {
     addCustom,
     updateCustom,
     removeCustom,
+    replaceAll,
   };
 }
