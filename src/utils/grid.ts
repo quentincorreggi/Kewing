@@ -23,11 +23,17 @@ export interface Bounds {
 // would lose useful resolution at high zoom.
 export const MASTER_STEP_DEG = 0.025;
 
+export interface GridSpec {
+  points: LatLng[];
+  /** The step actually used after `maxPoints` capping. */
+  step: number;
+}
+
 export function gridForBounds(
   bounds: Bounds,
   desiredStepDeg: number,
   maxPoints = 200,
-): LatLng[] {
+): GridSpec {
   // Round desired step UP to a power-of-2 multiple of MASTER_STEP_DEG so
   // adjacent zoom levels share grid points.
   let n = Math.max(1, Math.ceil(desiredStepDeg / MASTER_STEP_DEG));
@@ -63,7 +69,31 @@ export function gridForBounds(
       points.push({ lat: +lat.toFixed(4), lon: +lon.toFixed(4) });
     }
   }
-  return points;
+  return { points, step };
+}
+
+/**
+ * Sub-grid one level finer than `step`. Used to densify the shore band
+ * without paying for fine sampling everywhere — only the cells that the
+ * shore filter would keep get refined.
+ */
+export function refineCell(
+  center: LatLng,
+  step: number,
+): LatLng[] {
+  const fine = step / 2;
+  const out: LatLng[] = [];
+  // Four offsets centred on the original cell, all still aligned to the
+  // master grid because step/2 is also a multiple of MASTER_STEP_DEG.
+  for (const dLat of [-fine / 2, fine / 2]) {
+    for (const dLon of [-fine / 2, fine / 2]) {
+      out.push({
+        lat: +(center.lat + dLat).toFixed(4),
+        lon: +(center.lon + dLon).toFixed(4),
+      });
+    }
+  }
+  return out;
 }
 
 // Great-circle distance in km. Cheap enough to call on every grid pair
