@@ -17,9 +17,13 @@ interface Props {
   followUser: boolean;
   liveStations: LiveStation[];
   showLive: boolean;
+  spots: Spot[];
+  favoriteIds: Set<string>;
+  pinMode: boolean;
   onPickPoint: (lat: number, lon: number) => void;
   onPickSpot: (spot: Spot) => void;
   onPickStation: (station: LiveStation) => void;
+  onPinLocation: (lat: number, lon: number) => void;
   onUserDrag: () => void;
 }
 
@@ -94,9 +98,13 @@ export default function MapView({
   followUser,
   liveStations,
   showLive,
+  spots,
+  favoriteIds,
+  pinMode,
   onPickPoint,
   onPickSpot,
   onPickStation,
+  onPinLocation,
   onUserDrag,
 }: Props) {
   const [bounds, setBounds] = useState<Bounds | null>(null);
@@ -104,7 +112,7 @@ export default function MapView({
   const grid = useGridForecast(bounds, zoom, true);
 
   return (
-    <div className="kw-map">
+    <div className={`kw-map ${pinMode ? "is-pinning" : ""}`}>
       <MapContainer
         center={[43, 5]}
         zoom={5}
@@ -120,12 +128,15 @@ export default function MapView({
             setBounds(b);
             setZoom(z);
           }}
-          onClick={onPickPoint}
+          onClick={(lat, lon) => {
+            if (pinMode) onPinLocation(lat, lon);
+            else onPickPoint(lat, lon);
+          }}
           onUserDrag={onUserDrag}
         />
         <FollowUser position={userPosition} follow={followUser} />
         <UserMarker position={userPosition} />
-        <SpotMarkers onSelect={onPickSpot} />
+        <SpotMarkers spots={spots} favoriteIds={favoriteIds} onSelect={onPickSpot} />
         <LayerOverlay cells={grid.cells} hourIndex={hourIndex} layer={layer} />
         {showLive && (
           <LiveStationMarkers stations={liveStations} onSelect={onPickStation} />
@@ -134,6 +145,11 @@ export default function MapView({
       <Legend layer={layer} stepDeg={grid.step || 1} />
       {grid.loading && <div className="kw-loading">Loading forecast…</div>}
       {grid.error && <div className="kw-error">{grid.error}</div>}
+      {pinMode && (
+        <div className="kw-pin-banner">
+          Click on the map to drop a new spot · <kbd>Esc</kbd> to cancel
+        </div>
+      )}
     </div>
   );
 }

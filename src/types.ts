@@ -1,13 +1,35 @@
 export type LayerKind = "wind" | "temperature" | "sun";
 
+export const SPOT_SYMBOLS = [
+  "🏄",
+  "🪁",
+  "🌊",
+  "⛵",
+  "🏝",
+  "🌴",
+  "🐬",
+  "🐠",
+  "⭐",
+  "📍",
+] as const;
+
+export type SpotSymbol = (typeof SPOT_SYMBOLS)[number];
+
 export interface Spot {
   id: string;
   name: string;
-  country: string;
+  country?: string;
   lat: number;
   lon: number;
-  kind: "wingfoil" | "kitesurf" | "both";
+  kind?: "wingfoil" | "kitesurf" | "both";
   notes?: string;
+  symbol?: SpotSymbol;
+  /** Meteorological wind direction the spot works best with (degrees, COMING FROM). */
+  favoriteWindDeg?: number;
+  /** Tolerance in degrees on either side of favoriteWindDeg before the spot is considered off. */
+  favoriteWindTolerance?: number;
+  /** True for spots created by the user via map pinning. */
+  custom?: boolean;
 }
 
 export interface HourlyForecast {
