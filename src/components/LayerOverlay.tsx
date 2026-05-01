@@ -11,13 +11,22 @@ interface Props {
   layer: LayerKind;
 }
 
-const ARROW_SVG = (color: string, angleDeg: number, speedKn: number) => `
-  <div class="kw-arrow" style="transform: rotate(${angleDeg}deg);">
-    <svg viewBox="0 0 24 36" width="24" height="36">
-      <path d="M12 2 L4 16 L9 16 L9 34 L15 34 L15 16 L20 16 Z"
-            fill="${color}" stroke="rgba(0,0,0,0.45)" stroke-width="1"/>
-    </svg>
-    <span class="kw-arrow-label">${Math.round(speedKn)}</span>
+const ARROW_SVG = (
+  color: string,
+  angleDeg: number,
+  speedKn: number,
+  gustKn: number | null,
+) => `
+  <div class="kw-arrow">
+    <div class="kw-arrow-rot" style="transform: rotate(${angleDeg}deg);">
+      <svg viewBox="0 0 24 36" width="24" height="36">
+        <path d="M12 2 L4 16 L9 16 L9 34 L15 34 L15 16 L20 16 Z"
+              fill="${color}" stroke="rgba(0,0,0,0.45)" stroke-width="1"/>
+      </svg>
+    </div>
+    <span class="kw-arrow-label">${Math.round(speedKn)}${
+      gustKn != null && isFinite(gustKn) ? `<span class="kw-arrow-gust">·${Math.round(gustKn)}</span>` : ""
+    }</span>
   </div>
 `;
 
@@ -31,12 +40,18 @@ function iconForCell(layer: LayerKind, cell: GridCell, hour: number): L.DivIcon 
   if (layer === "wind") {
     const speed = h.windSpeed10m[hour];
     const dir = h.windDirection10m[hour];
+    const gust = h.windGusts10m?.[hour];
     if (speed == null || dir == null) return null;
     return L.divIcon({
       className: "kw-arrow-wrap",
-      html: ARROW_SVG(windColor(speed), windFlowAngle(dir), speed),
-      iconSize: [24, 36],
-      iconAnchor: [12, 18],
+      html: ARROW_SVG(
+        windColor(speed),
+        windFlowAngle(dir),
+        speed,
+        gust == null ? null : gust,
+      ),
+      iconSize: [44, 52],
+      iconAnchor: [22, 18],
     });
   }
   if (layer === "temperature") {

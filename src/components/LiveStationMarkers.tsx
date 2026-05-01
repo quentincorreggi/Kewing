@@ -25,10 +25,10 @@ function html(s: LiveStation): string {
                 fill="#fff" stroke="rgba(0,0,0,0.4)" stroke-width="0.7"/>
         </svg>
       </div>
+      <span class="kw-live-livedot" title="Live"></span>
       <div class="kw-live-badge" style="background:${color}">
         <span class="kw-live-avg">${avg ?? "—"}</span><span class="kw-live-sep">·</span><span class="kw-live-gust">${gust ?? "—"}</span>
       </div>
-      <div class="kw-live-tag">LIVE</div>
     </div>
   `;
 }
