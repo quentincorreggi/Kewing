@@ -72,48 +72,6 @@ export function gridForBounds(
   return { points, step };
 }
 
-/**
- * Sub-grid one level finer than `step`. Used to densify the shore band
- * without paying for fine sampling everywhere — only the cells that the
- * shore filter would keep get refined.
- */
-export function refineCell(
-  center: LatLng,
-  step: number,
-): LatLng[] {
-  const fine = step / 2;
-  const out: LatLng[] = [];
-  // Four offsets centred on the original cell, all still aligned to the
-  // master grid because step/2 is also a multiple of MASTER_STEP_DEG.
-  for (const dLat of [-fine / 2, fine / 2]) {
-    for (const dLon of [-fine / 2, fine / 2]) {
-      out.push({
-        lat: +(center.lat + dLat).toFixed(4),
-        lon: +(center.lon + dLon).toFixed(4),
-      });
-    }
-  }
-  return out;
-}
-
-// Great-circle distance in km. Cheap enough to call on every grid pair
-// (n is small, capped by maxPoints) so we don't need a spatial index.
-export function distKm(
-  a: { lat: number; lon: number },
-  b: { lat: number; lon: number },
-): number {
-  const R = 6371;
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const dLat = toRad(b.lat - a.lat);
-  const dLon = toRad(b.lon - a.lon);
-  const lat1 = toRad(a.lat);
-  const lat2 = toRad(b.lat);
-  const x =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
-  return 2 * R * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
-}
-
 // Map zoom → power-of-2 multiplier of MASTER_STEP_DEG. Each entry is half
 // of the next, which is what makes the cache nest cleanly across zooms.
 export function stepForZoom(zoom: number): number {

@@ -78,8 +78,9 @@ function iconForCell(layer: LayerKind, cell: GridCell, hour: number): L.DivIcon 
 }
 
 export default function LayerOverlay({ cells, hourIndex, layer }: Props) {
-  // Cells are pre-filtered upstream (useGridForecast) to a 20 km shore band,
-  // so the overlay just renders whatever it gets.
+  // Cells are pre-filtered upstream (useGridForecast) to the shore band
+  // (20 km inland / 10 km offshore), so the overlay just renders whatever
+  // it gets.
   const markers = useMemo(() => {
     return cells
       .map((cell) => {
